@@ -9,7 +9,7 @@ import React from 'react';
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion';
 import { fonts } from '../../fonts';
 import { follow, rand } from '../../motion';
-import { useTextLayout } from '../../type';
+import { useTextLayout, useTextWidth } from '../../type';
 
 /** The frame each character of `text` appears on, from `at`, a character every 1-3 frames (`rate` on average), seeded. */
 export const caretTimes = (text: string, at: number, rate = 2, seed = 7) => {
@@ -89,7 +89,11 @@ export const CaretCam: React.FC<{
   const steps = [0.65, 0.9, 1];
   const d = frame - starts[k];
   const p = k === 0 ? 1 : d < steps.length ? steps[d] : 1;
-  const off = glide > 0 ? follow(frame, starts.map((t, i) => [t, tgt(i)] as const), glide) : k === 0 ? tgt(0) : tgt(k - 1) + (tgt(k) - tgt(k - 1)) * p;
+  const pan = glide > 0 ? follow(frame, starts.map((t, i) => [t, tgt(i)] as const), glide) : k === 0 ? tgt(0) : tgt(k - 1) + (tgt(k) - tgt(k - 1)) * p;
+  // The next space can be off screen. Measure the visible prefix on its own since the next letter can kern it.
+  const typedWidth = useTextWidth(macro ? typed : '', style);
+  const caretWidth = Math.max(2, S * 0.045);
+  const off = Math.max(pan, typedWidth + 2 * caretWidth - W * (1 - anchor));
   const left = W * anchor - off;
 
   const caret = (h: number, wpx: number) => <span style={{ display: 'inline-block', width: wpx, height: h, background: ink, marginLeft: wpx * 0.6, verticalAlign: 'middle', transform: `translateY(${-h * 0.06}px)` }} />;
@@ -98,9 +102,11 @@ export const CaretCam: React.FC<{
     <AbsoluteFill>
       {children}
       <div style={{ position: 'absolute', left: cx - bw / 2, top: cy - bh / 2, width: bw, height: bh, borderRadius: bh / 2, background: color, backdropFilter: 'blur(14px)', boxShadow: `0 ${s * 0.3}px ${s * 1.6}px rgba(0,0,0,0.10), inset 0 1px 0 rgba(255,255,255,0.7)`, display: 'flex', alignItems: 'center', padding: `0 ${bh * 0.5}px`, boxSizing: 'border-box' }}>
-        <div style={{ flex: 1, fontFamily: fonts.inter, fontSize: s, fontWeight: 450, color: ink, whiteSpace: 'pre', overflow: 'hidden' }}>
-          {typed}
-          {caret(s * 1.15, Math.max(1, s * 0.08))}
+        <div style={{ flex: 1, fontFamily: fonts.inter, fontSize: s, fontWeight: 450, color: ink, whiteSpace: 'pre', overflow: 'hidden', display: 'flex', justifyContent: 'flex-end' }}>
+          <div style={{ minWidth: '100%', flexShrink: 0, boxSizing: 'border-box', paddingRight: '0.25em' }}>
+            {typed}
+            {caret(s * 1.15, Math.max(1, s * 0.08))}
+          </div>
         </div>
         <div style={{ width: bh * 0.62, height: bh * 0.62, borderRadius: '50%', background: accent, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <svg width={bh * 0.34} height={bh * 0.34} viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round">
@@ -130,7 +136,7 @@ export const CaretCam: React.FC<{
       <div style={{ position: 'absolute', left: -W, right: -W, top, height: bot - top, background: color, backdropFilter: 'blur(24px)', borderTop: `${Math.max(2, Math.min(W, H) * 0.004)}px solid rgba(255,255,255,0.75)`, borderBottom: `${Math.max(2, Math.min(W, H) * 0.004)}px solid rgba(255,255,255,0.45)` }} />
       <div style={{ position: 'absolute', left: 0, top: 0, transform: `translate(${left}px, ${(top + bot) / 2 - S * 0.62}px)`, height: S * 1.24, display: 'flex', alignItems: 'center', ...style, color: ink }}>
         {typed}
-        {caret(S * 1.05, Math.max(2, S * 0.045))}
+        {caret(S * 1.05, caretWidth)}
       </div>
     </AbsoluteFill>
   );
