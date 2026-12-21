@@ -66,3 +66,31 @@ class KitJoinTests(unittest.TestCase):
                     self.assertNotIn("joined:", result.stdout)
                     self.assertEqual(target.read_bytes(), b"previous output")
                     self.assertEqual(list(target.parent.iterdir()), [target])
+
+    def test_join_refuses_to_overwrite_a_source_clip(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "out").mkdir()
+            source = root / "out/main.mp4"
+            subprocess.run([
+                "ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                "color=c=red:s=32x32:r=10:d=0.2", "-c:v", "libx264",
+                "-pix_fmt", "yuv420p", str(source),
+            ], check=True, capture_output=True, timeout=15)
+            original = source.read_bytes()
+            (root / "b.mp4").write_bytes(original)
+            command = ["node", str(SCRIPT), "join", "out/main.mp4", "b.mp4", "b.mp4"]
+            targets = [[], ["--out", "out/main.mp4"], ["--out", "./out/main.mp4"]]
+            try:
+                (root / "alias.mp4").hardlink_to(source)
+            except OSError:
+                pass  # Some filesystems do not support hard links.
+            else:
+                targets.append(["--out", "alias.mp4"])
+            for options in targets:
+                with self.subTest(options=options):
+                    result = subprocess.run(command + options, cwd=root, capture_output=True,
+                                            text=True, timeout=15)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("overwrite", result.stderr)
+                    self.assertEqual(source.read_bytes(), original)

@@ -1304,11 +1304,16 @@ if (cmd === 'sheet') {
   report(out);
 } else if (cmd === 'join') {
   console.log('note: join copies the parts as they are; for a master with sound use render --muted parts + audio + mux');
-  const parts = args.slice(1).filter((a) => a.endsWith('.mp4') && a !== opt('out'));
+  const parts = args.filter((a, i) => a.endsWith('.mp4') && args[i - 1] !== '--out');
   const out = opt('out', `out/${film}.mp4`);
   if (parts.length < 2) throw new Error('join needs two or more parts');
+  const target = fs.statSync(out, { bigint: true, throwIfNoEntry: false });
   for (const part of parts) {
-    if (!fs.statSync(part).isFile()) throw new Error(`join needs a video file: ${part}`);
+    const input = fs.statSync(part, { bigint: true });
+    if (!input.isFile()) throw new Error(`join needs a video file: ${part}`);
+    if (target && target.dev === input.dev && target.ino === input.ino) {
+      throw new Error(`join would overwrite an input: ${part}`);
+    }
     fs.accessSync(part, fs.constants.R_OK);
   }
   ensureDir(out);
