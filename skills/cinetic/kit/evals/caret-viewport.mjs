@@ -32,8 +32,13 @@ execFileSync(process.execPath, ['node_modules/@remotion/cli/remotion-cli.js', 's
   ...(browser ? ['--browser-executable=' + browser] : []), '--log=error'], { stdio: 'inherit' });
 const rgb = execFileSync('ffmpeg', ['-v', 'error', '-i', image, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
   { maxBuffer: 2 * 1024 * 1024 });
-const rows = [0, 0, 0];
-for (let i = 0; i < rgb.length; i += 3) {
-  if (rgb[i] - rgb[i + 1] > 90) rows[Math.floor(i / (3 * 540 * 320))]++;
-}
-assert.ok(rows.every((n) => n > 0), `Missing caret (macro, wide, kerned pair): ${rows} red pixels in ${image}`);
+// Look for a vertical stroke in each view, ignoring stray antialiased pixels.
+const heights = [0, 1, 2].map((row) => {
+  const columns = new Uint16Array(540);
+  for (let p = row * 540 * 320; p < (row + 1) * 540 * 320; p++) {
+    if (rgb[3 * p] - rgb[3 * p + 1] > 90) columns[p % 540]++;
+  }
+  return Math.max(...columns);
+});
+assert.ok(heights[0] > 100 && heights[1] > 10 && heights[2] > 100,
+  `Short or missing caret (macro, wide, kerned pair): ${heights} px in ${image}`);
