@@ -1314,10 +1314,13 @@ if (cmd === 'sheet') {
   ensureDir(out);
   const temp = fs.mkdtempSync(path.join(path.dirname(path.resolve(out)), '.cinetic-join-'));
   const list = path.join(temp, 'parts.txt');
+  const staged = path.join(temp, `joined${path.extname(out)}`);
   let result;
   try {
     fs.writeFileSync(list, parts.map((p) => `file '${path.resolve(p).replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'));
-    result = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', '-movflags', '+faststart', out], { stdio: 'inherit', shell: false });
+    // A later input can fail after concat has already written a playable prefix.
+    result = spawnSync('ffmpeg', ['-v', 'error', '-xerror', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', '-movflags', '+faststart', staged], { stdio: 'inherit', shell: false });
+    if (result.status === 0) fs.renameSync(staged, out);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
