@@ -508,10 +508,10 @@ def write_script_page(data, out):
         raise ValueError("Mark at least one visible line with line and readable to rehearse it.")
     target = out / "index.html"
     page = script_page(data)
+    out.mkdir(parents=True, exist_ok=True)
     if target.is_symlink() or (target.exists() and
             "<!-- Cinetic script rehearsal -->" not in target.read_text(encoding="utf-8")[:180]):
         raise ValueError("Use a dedicated rehearsal directory. An unrelated index is already here.")
-    out.mkdir(parents=True, exist_ok=True)
     target.write_text(page, encoding="utf-8")
     print("Script rehearsal", target, file=sys.stderr)
 
@@ -952,9 +952,10 @@ def inspect(src, out, args):
             names.append(sheet["file"])
             if "scan" in sheet:
                 names.append(sheet["scan"])
+    # On POSIX, scratch/../proof hides existing files until mkdir creates scratch.
+    out.mkdir(parents=True, exist_ok=True)
     _check_outputs(out, (src, args.cues, getattr(args, "edit", None)), names)
 
-    out.mkdir(parents=True, exist_ok=True)
     (out / "delta.csv").write_text(
         "frame,seconds,delta,luma,mono_peak_dbfs\n"
         + "".join(

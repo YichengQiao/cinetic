@@ -23,9 +23,9 @@ class ReviewInputs(unittest.TestCase):
             "-frames:v", "4", "-c:v", "ffv1", "clip.mkv",
         ], cwd=self.root, check=True)
 
-    def review(self, *args):
+    def review(self, *args, out="proof"):
         return subprocess.run([
-            sys.executable, REVIEW, "clip.mkv", "--silent", "--out", "proof", *args,
+            sys.executable, REVIEW, "clip.mkv", "--silent", "--out", out, *args,
         ], cwd=self.root, text=True, capture_output=True)
 
     def assert_rejected(self, *args):
@@ -38,6 +38,28 @@ class ReviewInputs(unittest.TestCase):
     def test_relative_cues(self):
         (self.out / "delta.csv").write_bytes(CUES)
         self.assert_rejected("--cues", "proof/../proof/delta.csv")
+
+    def test_missing_output_parent(self):
+        cues = self.out / "delta.csv"
+        cues.write_bytes(CUES)
+        result = self.review("--cues", cues, out="scratch/../proof")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("overwrite", result.stderr)
+        self.assertEqual({p: p.read_bytes() for p in self.out.iterdir()}, {cues: CUES})
+
+    def test_missing_rehearsal_parent(self):
+        index = self.out / "index.html"
+        index.write_bytes(b"Keep this page")
+        (self.root / "plan.json").write_bytes(
+            b'[{"frame":0,"kind":"product","label":"Opening","line":"Open","readable":0,"read_until":3}]'
+        )
+        result = subprocess.run([
+            sys.executable, REVIEW, "--plan", "plan.json", "--fps", "10", "--seconds", "1",
+            "--html", "--out", "scratch/../proof",
+        ], cwd=self.root, text=True, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unrelated index", result.stderr)
+        self.assertEqual(index.read_bytes(), b"Keep this page")
 
     def test_absolute_edit(self):
         edit = self.out / "report.json"
