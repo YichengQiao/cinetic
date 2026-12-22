@@ -7,7 +7,7 @@ import re
 import statistics
 import subprocess
 import sys
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from fractions import Fraction
 from pathlib import Path
 
@@ -59,7 +59,7 @@ def frame_at(seconds, times, duration, n, fps):
     return i
 
 
-def audio_curve(src, n, fps, offset=0, rate=48000):
+def audio_curve(src, n, fps, offset=0, rate=48000, *, edges=None):
     # Keep the original sample rate and unity gain on correlated channels.
     # FFmpeg's floating-point stereo fold can otherwise add 3 dB to center sounds.
     # The EBU meter measures true peak on the original channels separately.
@@ -93,7 +93,8 @@ def audio_curve(src, n, fps, offset=0, rate=48000):
         wave.byteswap()
 
     def at(i):
-        return max(0, round((i / fps - offset) * rate))
+        t = edges[i] if edges else i / fps
+        return max(0, round((t - offset) * rate))
 
     def peak(i):
         seg = wave[at(i) : at(i + 1)]
@@ -650,7 +651,7 @@ def edit_plan(path, n, fps, *, launch=False):
     }
 
 
-def marks(path, changes, curve, fps):
+def marks(path, changes, curve, fps, *, edges=None):
     import csv
 
     def optional(row, key):
@@ -672,7 +673,12 @@ def marks(path, changes, curve, fps):
         i = int(row["frame"])
         if not 0 <= i < len(changes):
             raise ValueError(f"Cue {i} outside the movie.")
-        a, b = max(0, i - round(0.075 * fps)), min(len(changes), i + round(0.075 * fps) + 1)
+        if edges:
+            a = bisect_left(edges, edges[i] - 0.075)
+            b = bisect_right(edges, edges[i] + 0.075, hi=len(changes))
+        else:
+            radius = round(0.075 * fps)
+            a, b = max(0, i - radius), min(len(changes), i + radius + 1)
         item = {
             "frame": i,
             "action": str(row.get("action") or row.get("label") or ""),
@@ -827,6 +833,15 @@ def inspect(src, out, args):
     irregular = [i for i in range(1, len(pts)) if abs((pts[i] - pts[i - 1]) * fps - 1) > 0.15]
     if last_duration is None or len(pts) != n or any(a >= b for a, b in zip(pts, pts[1:])):
         pts = []
+    # Keep exact rational stepping for CFR. A varying cadence needs one more
+    # boundary than there are pictures to include the last picture's audio.
+    edges = None
+    if pts and any(abs(t - i / fps) > 1e-6 for i, t in enumerate(pts)):
+        if not last_duration:
+            remaining = float(video.get("duration") or 0) - pts[-1]
+            last_duration = remaining if remaining > 0 else 1 / fps
+        edges = [*pts, pts[-1] + last_duration]
+    seconds = edges[-1] if edges else n / fps
     targets = [frame_at(t, pts, last_duration, n, fps) for t in args.at]
     if any(f >= n for f in targets):
         raise ValueError("Requested time is outside the movie.")
@@ -856,10 +871,14 @@ def inspect(src, out, args):
         issues.append("Irregular presentation timestamps for a constant frame rate export.")
     if args.size and args.size.lower() != f"{video['width']}x{video['height']}":
         issues.append("Unexpected picture dimensions.")
-    if args.minimum is not None and n / (args.fps or fps) + 1e-6 < args.minimum:
+    if args.minimum is not None and (n / args.fps if args.fps else seconds) + 1e-6 < args.minimum:
         issues.append("The movie is shorter than requested.")
-    if args.seconds is not None and n != round(args.seconds * (args.fps or fps)):
-        issues.append("Wrong number of frames for the requested running time.")
+    if args.seconds is not None:
+        if edges and not args.fps:
+            if abs(seconds - args.seconds) > 0.5 / fps:
+                issues.append("Unexpected running time.")
+        elif n != round(args.seconds * (args.fps or fps)):
+            issues.append("Wrong number of frames for the requested running time.")
     if args.fps and abs(fps - args.fps) > 0.001:
         issues.append("Unexpected frame rate.")
     if not audio and not args.silent:
@@ -873,7 +892,7 @@ def inspect(src, out, args):
         "frames": n,
         "pixel_format": video.get("pix_fmt"),
         "colorspace": video.get("color_space"),
-        "seconds": n / fps,
+        "seconds": seconds,
         "dimensions": [video["width"], video["height"]],
         "signal": {
             k: video.get(k)
@@ -934,19 +953,22 @@ def inspect(src, out, args):
             issues.append("Silent or unmeasurable audio.")
         if peak and float(peak[1]) > args.max_peak:
             issues.append(f"Decoded audio exceeds {args.max_peak:g} dBTP.")
-        if "duration" in au and abs(float(au["duration"]) - n / fps) > max(0.08, 1 / fps):
+        if "duration" in au and abs(float(au["duration"]) - seconds) > max(0.08, 1 / fps):
             issues.append("Audio and picture differ in duration.")
     out.mkdir(parents=True, exist_ok=True)
-    values = audio_curve(src, n, fps, offset, int(au.get("sample_rate") or 48000)) if audio else []
+    values = []
+    if audio:
+        values = audio_curve(src, n, fps, offset, int(au.get("sample_rate") or 48000), edges=edges)
     curve = [f"{db:.2f}" for db in values] if audio else [""] * n
     if args.cues:
-        report["contacts"] = marks(args.cues, change, values, fps)
+        report["contacts"] = marks(args.cues, change, values, fps, edges=edges)
     if getattr(args, "edit", None):
         report["edit"] = edit_plan(args.edit, n, fps, launch=getattr(args, "launch", False))
     (out / "delta.csv").write_text(
         "frame,seconds,delta,luma,mono_peak_dbfs\n"
         + "".join(
-            f"{i},{i / fps:.6f},{x:.5f},{levels[i]},{curve[i]}\n" for i, x in enumerate(change)
+            f"{i},{edges[i] if edges else i / fps:.6f},{x:.5f},{levels[i]},{curve[i]}\n"
+            for i, x in enumerate(change)
         ),
         encoding="utf8",
     )
