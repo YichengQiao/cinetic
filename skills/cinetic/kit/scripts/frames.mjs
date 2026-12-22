@@ -723,12 +723,14 @@ function writePng(out, W, H, rgb) {
  * laid out as the Joins composition does: a band naming the join, the frame number on each cell, the move outlined.
  */
 function joinsFromFile(file, rows, plan, cols, cellW, dir, base) {
-  const pr = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-count_packets', '-show_entries', 'stream=width,height,avg_frame_rate,r_frame_rate,nb_read_packets', '-of', 'json', file], { encoding: 'utf8' });
-  const st = pr.status === 0 ? JSON.parse(pr.stdout).streams?.[0] : null;
+  const pr = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,avg_frame_rate,r_frame_rate:packet=flags', '-of', 'json=compact=1', file], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const probe = pr.status === 0 ? JSON.parse(pr.stdout) : null;
+  const st = probe?.streams?.[0];
   if (!st?.width) { console.error(`joins: cannot read a video stream from ${file}`); process.exit(1); }
   const rate = (v) => { const [a, b = 1] = String(v).split('/').map(Number); return a / b; };
   const fps = rate(st.avg_frame_rate) || rate(st.r_frame_rate) || 30;
-  const total = Number(st.nb_read_packets) || Infinity;
+  // A stream-copy trim can retain discard packets for decoding. They never reach select's frame counter.
+  const total = probe.packets?.reduce((n, p) => n + (p.flags?.includes('D') ? 0 : 1), 0) || Infinity;
   const cw = cellW % 2 ? cellW + 1 : cellW;
   const ch = Math.round((cw * st.height) / st.width / 2) * 2;
   const clampF = (f) => Math.max(0, Math.min(total - 1, f));
