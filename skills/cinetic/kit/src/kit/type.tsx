@@ -23,11 +23,14 @@ export type Arrive =
 // travel out behind a mask that closes; 'blur' and 'scale' fade, and are not for statements (text never fades out).
 export type Leave = 'none' | 'cut' | 'rise' | 'fall' | 'blur' | 'scale';
 
+// Keep marks and joined characters in the same animated span as their base.
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
 type WordsProps = {
   text: string;
   /** Frame the build starts (relative to the Sequence). */
   start?: number;
-  /** Build unit. 'word' for statements, 'char' for one big word, 'line' for long copy. */
+  /** Build unit. 'word' for statements, 'char' for one grapheme at a time, 'line' for long copy. */
   by?: 'word' | 'char' | 'line';
   arrive?: Arrive;
   /** Frames between units (compressing stagger). */
@@ -221,7 +224,9 @@ export const Words: React.FC<WordsProps> = ({
                     // the space sits outside the word's inline-block (a trailing space inside one is trimmed)
                     return (
                       <React.Fragment key={wi}>
-                        <span style={{ display: 'inline-block', whiteSpace: 'nowrap' }}>{[...w].map((c, ci) => unit(c, `${wi}-${ci}`, isAccent))}</span>
+                        <span style={{ display: 'inline-block', whiteSpace: 'nowrap' }}>
+                          {Array.from(graphemes.segment(w), ({ segment }, ci) => unit(segment, `${wi}-${ci}`, isAccent))}
+                        </span>
                         {space && ' '}
                       </React.Fragment>
                     );
