@@ -6,7 +6,6 @@ permissions:
   contents: read
 env:
   SKILL: cinetic
-  HOMEBREW_NO_AUTO_UPDATE: '1'
 jobs:
   integration:
     if: github.repository == 'YichengQiao/cinetic'
@@ -21,7 +20,7 @@ jobs:
           sw_vers
           uname -m
           git ls-tree HEAD skills/cinetic/kit skills/cinetic-studio evals
-          test "$(git rev-parse HEAD:skills/cinetic/kit)" = 1c333ad5fe43a0a175e679d277a9c13e8315922d
+          test "$(git rev-parse HEAD:skills/cinetic/kit)" = 0a07b4b22f272b0fc1d21457727842419d97a8a8
           test "$(git rev-parse HEAD:skills/cinetic-studio)" = deb99ec49d7eb2c378124e1a4739fd7b359cc5e1
           test "$(git rev-parse HEAD:evals)" = 52aa2ed2ba37c85fb65e3f750a34ece67dd280a8
       - uses: actions/setup-node@v6
@@ -39,9 +38,17 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - name: Use prebuilt macOS media tools
+        run: |
+          python -m pip install --only-binary=:all: imageio-ffmpeg==0.6.0
+          npm install --prefix "$RUNNER_TEMP/media" --ignore-scripts --no-audit --no-fund @ffprobe-installer/darwin-x64@5.1.0
+          mkdir "$RUNNER_TEMP/bin"
+          ln -s "$(python -c 'import imageio_ffmpeg as m; print(m.get_ffmpeg_exe())')" "$RUNNER_TEMP/bin/ffmpeg"
+          cp "$RUNNER_TEMP/media/node_modules/@ffprobe-installer/darwin-x64/ffprobe" "$RUNNER_TEMP/bin/"
+          chmod +x "$RUNNER_TEMP/bin/ffprobe"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Install Studio dependencies
         run: |
-          command -v ffmpeg || brew install ffmpeg
           ffmpeg -version
           ffprobe -version
           python -m pip install --only-binary=:all: numpy==2.2.6 scipy==1.15.3 skia-python==144.1 uharfbuzz==0.57.0 opencv-python-headless==4.12.0.88
