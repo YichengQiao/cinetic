@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -483,7 +484,17 @@ def exercise(root, font):
     assert lt._classify("Source Serif", b"")[0] == "serif"
     assert lt._classify("Sans Serif", b"")[0] == "sans"
     assert lt._classify("Untitled", b"")[0] == "inspect"
-    cli("lettering.py", "--specimen", "proof.png", font)
+
+    def piped(script, *args):
+        # Simulate a Windows pipe with a legacy code page, without forcing UTF-8 at startup.
+        return subprocess.check_output(
+            [sys.executable, "-B", scripts / script, *args], cwd=root, encoding="utf-8",
+            env={**os.environ, "PYTHONIOENCODING": "cp1252"},
+        )
+
+    face = root / ("字幕" + font.suffix)
+    shutil.copyfile(font, face)
+    assert face.name in piped("lettering.py", "--specimen", "proof.png", face)
     assert (root / "proof.png").stat().st_size > 1000
     title = lt.caption(font, "Playback", frame=(1280, 720))
     assert np.allclose(title.anchor(), (640, 360), atol=0.01)
@@ -644,10 +655,13 @@ def exercise(root, font):
         {"frame": 90, "action": "Second", "note": "Keep </script> as text."},
         {"frame": 12, "action": "First", "before": .3, "after": .7},
     ]), encoding="utf-8")
-    guide = root / "comparison"
+    guide = root / "试听"
     clip = root / "listen.wav"
-    cli("listen.py", movie, "--picture", picture, "--compare", "--speaker",
-        "--cues", cues, "--out", guide)
+    assert guide.name in piped("listen.py", movie, "--picture", picture, "--compare", "--speaker",
+                               "--cues", cues, "--out", guide)
+    grid = root / "节拍"
+    assert grid.name in piped("rhythm.py", clip, "--bpm", "120", "--out", grid)
+    assert (grid / "timing.csv").stat().st_size and (grid / "map.svg").stat().st_size
     rows = json.loads((guide / "guide.json").read_bytes())
     assert len(rows) == 2 and rows[1]["small"] and not rows[0]["small"]
     assert abs(rows[0]["lufs"] - rows[1]["lufs"]) < .4
