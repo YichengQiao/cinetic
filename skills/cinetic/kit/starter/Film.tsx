@@ -5,8 +5,8 @@
 // The ground is flat by default: a flat clean colour or a bold designed scene; a picture only when the user gave it or
 // it is the product's content. Frame 0 is never empty and already moving: the first words start before frame 0.
 import React from 'react';
-import { AbsoluteFill, useCurrentFrame } from 'remotion';
-import { creep, fonts, Ground, Words } from '../../kit';
+import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion';
+import { creep, fonts, Ground, safeBox, Words } from '../../kit';
 
 const T = {
   open: 0,
@@ -18,12 +18,23 @@ const T = {
 // Name the lockup's first frame in T as `lockup` (or export LOCKUP): `frames.mjs check` measures the ending from it.
 export const JOINS: ({ at: number; len: number } | number)[] = [];
 
+// Keep shot positions and line breaks for each format here. Size this line for the full push.
+const layoutFor = (width: number, height: number) => {
+  const { top, bottom } = safeBox(width, height);
+  return {
+    offsetY: (top + bottom) / 2 - height / 2,
+    titleSize: Math.min(height / 6, width * 0.15),
+  };
+};
+
 const Open: React.FC = () => {
   const f = useCurrentFrame();
+  const { width, height } = useVideoConfig();
+  const { offsetY, titleSize } = layoutFor(width, height);
   const push = 1 + 0.02 * creep(f, T.open, T.end);
   return (
-    <AbsoluteFill style={{ justifyContent: 'center', alignItems: 'center', transform: `scale(${push})` }}>
-      <div style={{ fontFamily: fonts.inter, fontWeight: 520, fontSize: 180, letterSpacing: '-0.025em', color: '#111' }}>
+    <AbsoluteFill style={{ top: offsetY, justifyContent: 'center', alignItems: 'center', transform: `scale(${push})` }}>
+      <div style={{ fontFamily: fonts.inter, fontWeight: 520, fontSize: titleSize, letterSpacing: '-0.025em', color: '#111' }}>
         <Words text="Replace me" start={-8} arrive="rise" style={{ color: '#111' }} />
       </div>
     </AbsoluteFill>
