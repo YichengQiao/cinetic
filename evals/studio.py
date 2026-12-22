@@ -467,6 +467,12 @@ def exercise(root, font):
     assert shared_lines(send, "ارسل هذا الملف") == []
     assert shared_lines("漢字 と カ\u3099イト\u3099", "漢字、と、ガイド") == ["漢字 と ガイド"]
 
+    # Keep Thai tone marks in the word and keep the three-token minimum.
+    assert shared_lines("ดู ป้า ไป", "ดู ป่า ไป") == []
+    assert shared_lines("ดู ป้า ไป", "ดู ป้า ไป") == ["ดู ป้า ไป"]
+    assert shared_lines("น้ำ วันนี้", "น้ำ วันนี้") == []
+    assert shared_lines("नई फिल्म आज", "नई फिल्म आज") == ["नई फिल्म आज"]
+
     print("Checking the offline catalog and the lettering tools")
     for name in ("listen.py", "sound.py", "rhythm.py", "lettering.py", "review.py", "study.py"):
         assert "usage" in cli(name, "--help").lower()

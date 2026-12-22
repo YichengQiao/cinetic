@@ -458,6 +458,24 @@ def script_windows(beats, n, fps, questions):
     }
 
 
+def _script_tokens(line):
+    # Compose letters such as alef with hamza before stripping optional marks.
+    folded = unicodedata.normalize("NFC", line.casefold())
+    folded = re.sub(r"[\u0640\u064b-\u065f\u0670\u200c\u200d]", "", folded)
+    # Some marks (e.g. Thai tones) stay separate even in NFC. They belong
+    # to the current word, but cannot start a word on their own.
+    tokens, word = [], []
+    for char in folded:
+        if char.isalnum() or (word and unicodedata.category(char).startswith("M")):
+            word.append(char)
+        elif word:
+            tokens.append("".join(word))
+            word.clear()
+    if word:
+        tokens.append("".join(word))
+    return tokens
+
+
 def rehearse(plans, n, fps, *, names=None):
     """Compare visible language at one frame rate. Keep private paths out of the report."""
     if not 1 <= len(plans) <= 32:
@@ -470,10 +488,7 @@ def rehearse(plans, n, fps, *, names=None):
     for i, (path, label) in enumerate(zip(plans, labels)):
         report = edit_plan(path, n, fps, launch=True)
         for row in report.get("script", {}).get("lines", []):
-            # Compose letters such as alef with hamza before stripping optional marks.
-            folded = unicodedata.normalize("NFC", row["line"].casefold())
-            folded = re.sub(r"[\u0640\u064b-\u065f\u0670\u200c\u200d]", "", folded)
-            phrase = re.findall(r"[^\W_]+", folded)
+            phrase = _script_tokens(row["line"])
             if len(phrase) >= 3:
                 found.setdefault(" ".join(phrase), []).append([i, row["first"]])
         films.append(dict(name=label.strip(), **report))
