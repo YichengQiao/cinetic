@@ -1,5 +1,6 @@
 """Exercise review output collisions with a disposable silent movie."""
 
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -77,3 +78,41 @@ class ReviewInputs(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(cues.read_bytes(), CUES)
             self.assertTrue((self.out / "report.json").is_file())
+
+    def test_refresh_leaves_hardlinked_archive_unchanged(self):
+        result = self.review("--html")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        before = {p.name: p.read_bytes() for p in self.out.iterdir()}
+        archive = self.root / "archive"
+        archive.mkdir()
+        for name in before:
+            try:
+                (archive / name).hardlink_to(self.out / name)
+            except OSError as error:
+                self.skipTest(str(error))
+        subprocess.run([
+            "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=white:size=64x48:rate=10",
+            "-frames:v", "4", "-c:v", "ffv1", "-y", "clip.mkv",
+        ], cwd=self.root, check=True)
+        result = self.review("--html", "--frame", "2")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name, original in before.items():
+            self.assertEqual((archive / name).read_bytes(), original, name)
+            self.assertNotEqual((self.out / name).read_bytes(), original, name)
+
+    def test_refresh_leaves_hardlinked_rehearsal_unchanged(self):
+        plan = self.root / "plan.json"
+        saved = self.root / "archive.html"
+        for line in ("First cut", "Second cut"):
+            beat = dict(frame=0, kind="copy", label="Intro", readable=0, line=line)
+            plan.write_text(json.dumps([beat]), encoding="utf8")
+            subprocess.run([sys.executable, REVIEW, "--plan", plan, "--fps", "10", "--seconds", "1",
+                            "--html", "--out", self.out], cwd=self.root, check=True, capture_output=True)
+            page = self.out / "index.html"
+            if not saved.exists():
+                try:
+                    saved.hardlink_to(page)
+                except OSError as error:
+                    self.skipTest(str(error))
+        self.assertIn(b"First cut", saved.read_bytes())
+        self.assertIn(b"Second cut", page.read_bytes())

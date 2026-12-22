@@ -298,6 +298,27 @@ def _sheet_plan(n, ratio, targets, width, radius, *, native=None, edit=None):
     return sheets, needed, boxes, width, h, native
 
 
+def _write_output(path, data):
+    """Refresh a review without truncating a hard-linked copy in an older cut."""
+    def write(target):
+        if isinstance(data, bytes):
+            target.write_bytes(data)
+        else:
+            target.write_text(data, encoding="utf8")
+
+    if path.exists() and path.stat().st_nlink > 1:
+        import shutil
+        import tempfile
+
+        with tempfile.TemporaryDirectory(dir=path.parent) as folder:
+            staged = Path(folder) / path.name
+            write(staged)
+            shutil.copymode(path, staged)
+            staged.replace(path)
+    else:
+        write(path)
+
+
 def _render_sheets(src, out, plan):
     import struct
     import tempfile
@@ -336,7 +357,7 @@ def _render_sheets(src, out, plan):
             + chunk(b"IDAT", zlib.compress(pixels, 2))
             + chunk(b"IEND", b"")
         )
-        (out / name).write_bytes(data)
+        _write_output(out / name, data)
 
     # Stream to active sheets, flushing each on its last sample. Native detail
     # captures a fixed crop and one entire horizontal scanline through a chosen pixel.
@@ -512,7 +533,7 @@ def write_script_page(data, out):
             "<!-- Cinetic script rehearsal -->" not in target.read_text(encoding="utf-8")[:180]):
         raise ValueError("Use a dedicated rehearsal directory. An unrelated index is already here.")
     out.mkdir(parents=True, exist_ok=True)
-    target.write_text(page, encoding="utf-8")
+    _write_output(target, page)
     print("Script rehearsal", target, file=sys.stderr)
 
 
@@ -744,7 +765,7 @@ def player(src, out, report, change, peaks):
     # Never allow a filename or cue label to terminate the script tag.
     raw = json.dumps(data, ensure_ascii=True, separators=(",", ":")).replace("<", r"\u003c")
     page = template.read_text(encoding="utf8").replace("/*REVIEW_DATA*/", raw, 1)
-    (out / "index.html").write_text(page, encoding="utf8")
+    _write_output(out / "index.html", page)
 
 
 def _check_outputs(out, inputs, names):
@@ -955,12 +976,12 @@ def inspect(src, out, args):
     _check_outputs(out, (src, args.cues, getattr(args, "edit", None)), names)
 
     out.mkdir(parents=True, exist_ok=True)
-    (out / "delta.csv").write_text(
+    _write_output(
+        out / "delta.csv",
         "frame,seconds,delta,luma,mono_peak_dbfs\n"
         + "".join(
             f"{i},{i / fps:.6f},{x:.5f},{levels[i]},{curve[i]}\n" for i, x in enumerate(change)
         ),
-        encoding="utf8",
     )
     sheets = []
     for plan in plans:
@@ -968,7 +989,7 @@ def inspect(src, out, args):
     report["sheets"] = sheets
     if args.html:
         player(src, out, report, change, values)
-    (out / "report.json").write_text(json.dumps(report, indent=2), encoding="utf8")
+    _write_output(out / "report.json", json.dumps(report, indent=2))
     print(
         json.dumps(
             {k: v for k, v in report.items() if k not in ("sheets", "contacts", "edit")}, indent=2
