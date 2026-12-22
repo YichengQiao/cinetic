@@ -105,6 +105,19 @@ const data=/*REVIEW_DATA*/;
 const q=id=>document.getElementById(id),r=data.report,checks=r.inspect,original=q("video"),fps=r.fps,last=r.frames-1,chart=q("graph");
 let V=original;
 const fmt=f=>'f'+String(f).padStart(4,'0'),cap=f=>Math.max(0,Math.min(last,Math.round(f)));
+const timeAt=f=>data.edges?data.edges[f]:f/fps;
+// The graph has equal-width pictures. Interpolate within the displayed picture.
+function position(t){
+ if(!data.edges)return t*fps;
+ if(t<=0)return 0;
+ if(t>=r.seconds)return last+1;
+ let lo=0,hi=last+1;
+ while(hi-lo>1){
+   const mid=Math.floor((lo+hi)/2);
+   if(timeAt(mid)<=t)lo=mid;else hi=mid;
+ }
+ return lo+(t-timeAt(lo))/(timeAt(hi)-timeAt(lo));
+}
 q("file").textContent=document.title=r.file;
 q("format").textContent=r.dimensions.join(" × ")+"   /   "+fps.toFixed(2)+" fps   /   "+r.seconds.toFixed(3)+" s";
 q("notes").textContent=r.errors.join(" ");
@@ -171,9 +184,9 @@ function paint(){
  const ctx=chart.getContext("2d");ctx.scale(d,d);ctx.fillStyle="#202125";ctx.fillRect(0,0,w,h);
  const n=to-from+1,b=w/n,high=Math.max(1,...data.change.slice(from,to+1));
  ctx.fillStyle="#424349";
- const stride=zoom?.25:Math.max(1,Math.floor(n/fps/10));
- for(let k=Math.ceil(from/fps/stride);k*stride*fps<=to;k++){
-   let x=b*(k*stride*fps-from);ctx.fillRect(x,0,1,h);ctx.font="10px monospace";ctx.fillStyle="#bababf";ctx.fillText(k*stride+"s",x+3,11);ctx.fillStyle="#424349";
+ const stride=zoom?.25:Math.max(1,Math.floor((timeAt(to+1)-timeAt(from))/10));
+ for(let k=Math.ceil(timeAt(from)/stride);k*stride<=timeAt(to);k++){
+   let x=b*(position(k*stride)-from);ctx.fillRect(x,0,1,h);ctx.font="10px monospace";ctx.fillStyle="#bababf";ctx.fillText(k*stride+"s",x+3,11);ctx.fillStyle="#424349";
  }
  for(let i=from;i<=to;i++){
    let x=(i-from)*b;ctx.fillStyle="#ffba51";
@@ -187,13 +200,14 @@ function paint(){
  ctx.fillStyle="#faf9f6";for(let [f] of lists[tab])ctx.fillRect((f-from+.5)*b-1,55,2,4);
 }
 function range(){
- const span=Math.min(last,Math.round(fps*2));from=zoom?Math.max(0,Math.min(last-span,cur-Math.floor(span/2))):0;
- to=zoom?from+span:last;paint();
+ const left=Math.max(0,Math.min(timeAt(last)-2,timeAt(cur)-1));
+ from=zoom?cap(position(left)):0;
+ to=zoom?cap(position(left+2)):last;paint();
 }
 function update(f){
  cur=cap(f);
  if(cur<from||cur>to)range();
- q("read").textContent=fmt(cur)+"  /  "+(cur/fps).toFixed(3)+" s";
+ q("read").textContent=fmt(cur)+"  /  "+timeAt(cur).toFixed(3)+" s";
  q("stats").textContent="Δ "+data.change[cur].toFixed(2)+(data.audio.length?"   /   "+data.audio[cur].toFixed(1)+" dBFS":"");
  q("cursor").style.left=(100*(cur-from+.5)/(to-from+1))+"%";
  chart.setAttribute('aria-valuenow',cur);
@@ -205,17 +219,18 @@ function markLoop(){
    start=beats[selected].frame;end=beats[selected].stop-1;
  }else if(isRead()&&selected>=0){
    start=lists[tab][selected][0];end=lists[tab][selected][3];
- }else{start=cap(cur-.5*fps);end=cap(cur+.5*fps)}
+ }else{start=cap(position(timeAt(cur)-.5));end=cap(position(timeAt(cur)+.5))}
 }
 function jump(f,pause=true,focus=false){
  if(pause)V.pause();
  update(f);
- if(V.readyState>0)V.currentTime=Math.min((cur+.35)/fps,V.duration-.00001);
+ const seek=timeAt(cur)+.35*(timeAt(cur+1)-timeAt(cur));
+ if(V.readyState>0)V.currentTime=Math.min(seek,V.duration-.00001);
  if(focus||cur<start||cur>end){markLoop();if(looping||zoom)range()}
 }
 function tick(){
  if(!V.paused&&V.readyState>1&&!V.seeking){
-   const f=Math.floor(V.currentTime*fps+1e-4);
+   const f=Math.floor(position(V.currentTime)+1e-4);
    if(looping&&(f>end||f<start))jump(start,false);
    else update(f);
  }
@@ -293,7 +308,7 @@ function loadTake(file){
  m.onloadeddata=()=>{
    if(pending!==m)return;
    if(!m.videoWidth)return fail('Choose a file with a picture.');
-   if(!Number.isFinite(m.duration)||Math.abs(m.duration-(last+1)/fps)>Math.max(.035,1/fps)){
+   if(!Number.isFinite(m.duration)||Math.abs(m.duration-r.seconds)>Math.max(.035,1/fps)){
      return fail('Use a cut with the same duration as A ('+r.seconds.toFixed(3)+' s).');
    }
    m.onloadeddata=null;pending=null;

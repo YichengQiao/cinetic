@@ -29,7 +29,7 @@ class ReviewTiming(unittest.TestCase):
             out = Path(tmp) / "proof"
             result = subprocess.run([
                 sys.executable, str(REVIEW), str(movie), "--out", str(out),
-                "--at", "2", "--seconds", "3", "--cues", str(cues),
+                "--at", "2", "--seconds", "3", "--cues", str(cues), "--html",
             ], capture_output=True, text=True)
             with (out / "delta.csv").open(newline="") as f:
                 rows = list(csv.DictReader(f))
@@ -40,6 +40,10 @@ class ReviewTiming(unittest.TestCase):
             self.assertEqual(report["contacts"][0]["peak_offset"], 0)
             self.assertGreater(report["contacts"][0]["at_dbfs"], -10)
             self.assertEqual(report["contacts"][1]["peak_offset"], -2)
+            page = (out / "index.html").read_text(encoding="utf8")
+            data, _ = json.JSONDecoder().raw_decode(page.split("const data=", 1)[1])
+            self.assertEqual(data["edges"][:-1], [float(r["seconds"]) for r in rows])
+            self.assertEqual(data["edges"][-1], report["seconds"])
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_missing_timestamps(self):

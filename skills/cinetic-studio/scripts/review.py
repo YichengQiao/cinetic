@@ -743,7 +743,7 @@ def runs(yes, minimum):
     return result
 
 
-def player(src, out, report, change, peaks):
+def player(src, out, report, change, peaks, *, edges=None):
     import os
     from urllib.parse import quote
 
@@ -758,6 +758,8 @@ def player(src, out, report, change, peaks):
         "change": [round(x, 4) for x in change],
         "audio": [round(v, 1) for v in peaks],
     }
+    if edges:
+        data["edges"] = edges
     # Never allow a filename or cue label to terminate the script tag.
     raw = json.dumps(data, ensure_ascii=True, separators=(",", ":")).replace("<", r"\u003c")
     page = template.read_text(encoding="utf8").replace("/*REVIEW_DATA*/", raw, 1)
@@ -993,7 +995,7 @@ def inspect(src, out, args):
         )
     report["sheets"] = sheets
     if args.html:
-        player(src, out, report, change, values)
+        player(src, out, report, change, values, edges=edges)
     (out / "report.json").write_text(json.dumps(report, indent=2), encoding="utf8")
     print(
         json.dumps(
