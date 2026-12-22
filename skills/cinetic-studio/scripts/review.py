@@ -3,6 +3,7 @@
 import argparse
 import json
 import math
+import os
 import re
 import statistics
 import subprocess
@@ -127,6 +128,8 @@ def color_headers(src, video):
     # Read as a stream. Never store filenames or the rest of the media trace.
     with subprocess.Popen(
         command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        # ANSI escapes can split a tag even when stderr is piped.
+        env={**os.environ, "AV_LOG_FORCE_NOCOLOR": "1"},
         text=True, encoding="utf-8", errors="replace"
     ) as proc:
         for line in proc.stderr:
@@ -134,7 +137,8 @@ def color_headers(src, video):
                 hit = re.match(r"^\[trace_headers @ [^]]+\]\s+\d+\s+(\w+)\s+[01]+\s+=\s+(\d+)\s*$", line)
                 if hit and hit[1] in fields:
                     coded.setdefault(hit[1], int(hit[2]))
-            elif line.startswith("[mov,"):
+            # FFmpeg 9 labels the demuxer trace with the input index.
+            elif line.startswith(("[mov,", "[in#0 @ ")):
                 hit = re.search(r"\] (nclx|nclc): pri (\d+) trc (\d+) matrix (\d+)(?: full (\d+))?", line)
                 if hit:
                     for key, raw in zip(fields, hit.groups()[1:]):
@@ -168,23 +172,34 @@ def color_only(src):
     return int(bool(problems))
 
 
-def local_flash(a, b, c):
+def proxy_size(video):
+    # ffprobe's display ratio includes pixel aspect, but not the playback rotation.
+    w, h = video["width"], video["height"]
+    aspect = video.get("display_aspect_ratio", "")
+    if re.fullmatch(r"[1-9]\d*:[1-9]\d*", aspect):
+        w, h = map(int, aspect.split(":"))
+    if any(r.get("rotation", 0) % 180 == 90 for r in video.get("side_data_list", [])):
+        w, h = h, w
+    return (54, 96) if h > w else (96, 54)
+
+
+def local_flash(a, b, c, width=96, height=54):
     # A small one-frame rectangle can be invisible in the whole-frame mean.
     # Require a 4x4 patch in which both neighbors agree and the middle stands out.
-    vertical = [0] * 96
+    vertical = [0] * width
     length = 0
     for i, (before, mid, after) in enumerate(zip(a, b, c)):
         if abs(before - mid) > 15 and abs(before - after) < 9 and abs(mid - after) > 15:
-            x = i % 96
+            x = i % width
             length = length + 1 if x else 1
             if length >= 4:
                 vertical[x] += 1
                 if vertical[x] >= 4:
-                    return [round((x - 1) / 96, 3), round((i // 96 - 1) / 54, 3)]
+                    return [round((x - 1) / width, 3), round((i // width - 1) / height, 3)]
                 continue
         else:
             length = 0
-        vertical[i % 96] = 0
+        vertical[i % width] = 0
     return None
 
 
@@ -300,8 +315,16 @@ def picture_sheets(src, out, n, ratio, targets, width, radius, *, native=None, e
             spans.append([f, f])
         else:
             spans[-1][1] = f
-    expression = "+".join(f"between(n,{a},{b})" if a != b else f"eq(n,{a})" for a, b in spans)
-    vf = f"select='{expression}',"
+
+    def selection(ranges):
+        # A flat sum can exceed FFmpeg's expression depth even on a short edit.
+        # The ranges are sorted and disjoint, so only one side can match.
+        if len(ranges) <= 16:
+            return "+".join(f"between(n,{a},{b})" if a != b else f"eq(n,{a})" for a, b in ranges)
+        mid = len(ranges) // 2
+        return f"if(lt(n,{ranges[mid][0]}),{selection(ranges[:mid])},{selection(ranges[mid:])})"
+
+    vf = f"select='{selection(spans)}',"
     if native:
         vf += "format=rgb24"
         input_w, input_h = full_w, full_h
@@ -331,9 +354,13 @@ def picture_sheets(src, out, n, ratio, targets, width, radius, *, native=None, e
     # captures a fixed crop and one entire horizontal scanline through a chosen pixel.
     scans = {}
     with tempfile.TemporaryDirectory(dir=out) as tmp:
-        spec = Path(tmp) / "proof.txt"
-        spec.write_text(vf, encoding="utf8")
-        filt = ["-vf", vf] if len(vf) < 16000 else ["-filter_script:v", str(spec)]
+        filt = ["-vf", vf]
+        if len(vf) >= 16000:
+            spec = Path(tmp) / "proof.txt"
+            spec.write_text(vf, encoding="utf8")
+            # FFmpeg 9 removed -filter_script. Older releases may lack -/filter.
+            options = run(["ffmpeg", "-hide_banner", "-h", "long"]).stdout
+            filt = ["-filter_script:v" if "-filter_script" in options else "-/filter:v", str(spec)]
         cmd = [
             "ffmpeg",
             "-nostdin",
@@ -753,7 +780,8 @@ def inspect(src, out, args):
         raise ValueError("Invalid playback rate.")
     ratio = video["width"] / video["height"]
     # Grey proxy. Mean absolute frame delta and range are signals to inspect, never a taste score.
-    size = 96 * 54
+    proxy_w, proxy_h = proxy_size(video)
+    size = proxy_w * proxy_h
     proc = subprocess.Popen(
         [
             "ffmpeg",
@@ -770,7 +798,7 @@ def inspect(src, out, args):
             "-map",
             "0:v:0",
             "-vf",
-            "scale=96:54:flags=area,format=gray",
+            f"scale={proxy_w}:{proxy_h}:flags=area,format=gray",
             "-fps_mode",
             "passthrough",
             "-pix_fmt",
@@ -794,7 +822,7 @@ def inspect(src, out, args):
         solid.append(max(px) - min(px) < 9)
         levels.append(round(sum(px) / size, 1))
         if prior is not None:
-            xy = local_flash(prior, prev, px)
+            xy = local_flash(prior, prev, px, proxy_w, proxy_h)
             if xy:
                 flashes[len(change) - 2] = xy
         prior, prev = prev, px

@@ -293,73 +293,46 @@ export const Swap: React.FC<{
  * seeded hesitations and the pauses after spaces and punctuation are counted). When time is short, show a prefix as
  * already typed and type the rest; `burst` (the rest landing at once) is kept for older films and is never used.
  */
-/** The frame each character of `text` appears on, typed from `start` at about `cps` characters a second (useTyped's cadence). */
-export const typingTimes = (text: string, start: number, fps = 30, cps = 17, seed = 3, burst?: number | string) => {
+const typingSchedule = (text: string, start: number, fps: number, cps: number, seed: number, burst?: number | string) => {
+  // Match useTextLayout's character indices, including characters outside the BMP.
+  const chars = Array.from(text);
   // burst: a number of words, or the text typed before the rest lands at once (an email, a path: 'maya@')
-  const burstChars = typeof burst === 'string' && text.startsWith(burst) && burst.length > 0 ? burst.length : -1;
+  const burstChars = typeof burst === 'string' && text.startsWith(burst) ? Array.from(burst).length : 0;
   const per = fps / cps;
   const out: number[] = [];
   let t = start;
   let words = 0;
   let burstAt = -1;
   let burstIdx = 0;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
+  for (let i = 0; i < chars.length; i++) {
+    const c = chars[i];
     if (burstAt >= 0) {
       // after the burst point the rest lands over 2 frames (first half, then second half), in order
-      const rest = text.length - burstIdx;
+      const rest = chars.length - burstIdx;
       out.push(Math.ceil(burstAt) + (i - burstIdx < rest / 2 ? 1 : 2));
       continue;
     }
     t += per + (rand(i * 7.3 + seed) - 0.5) * per * 0.9 + (c === ' ' ? per * 0.6 : c === ',' || c === '.' ? per * 2.5 : 0);
-    out.push(Math.ceil(t));
+    out.push(burst === undefined ? t : Math.ceil(t));
     if (c === ' ') words++;
     if (burstAt < 0 && ((typeof burst === 'number' && words >= burst) || (burstChars > 0 && i + 1 >= burstChars))) {
       burstAt = t;
       burstIdx = i + 1;
     }
   }
-  return out;
+  return { chars, times: out };
 };
+
+/** One key frame per Unicode code point, using the same cadence as useTyped. */
+export const typingTimes = (text: string, start: number, fps = 30, cps = 17, seed = 3, burst?: number | string) =>
+  typingSchedule(text, start, fps, cps, seed, burst).times.map(Math.ceil);
 
 export const useTyped = (text: string, start: number, cps = 17, seed = 3, burst?: number | string) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
-  if (burst !== undefined) {
-    const keyFrames = typingTimes(text, start, fps, cps, seed, burst);
-    const shownN = keyFrames.filter((k) => frame >= k).length;
-    return { shown: text.slice(0, shownN), done: shownN >= text.length, doneAt: keyFrames[keyFrames.length - 1] ?? start, keyFrames };
-  }
-  const per = fps / cps;
-  let t = start;
-  let shown = 0;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    const jitter = (rand(i * 7.3 + seed) - 0.5) * per * 0.9;
-    const pause = c === ' ' ? per * 0.6 : c === ',' || c === '.' ? per * 2.5 : 0;
-    t += per + jitter + pause;
-    if (frame >= t) shown = i + 1;
-    else break;
-  }
-  const doneAt = (() => {
-    let tt = start;
-    for (let i = 0; i < text.length; i++) {
-      const c = text[i];
-      tt += per + (rand(i * 7.3 + seed) - 0.5) * per * 0.9 + (c === ' ' ? per * 0.6 : c === ',' || c === '.' ? per * 2.5 : 0);
-    }
-    return tt;
-  })();
-  // the frame each character appears on: drive key sounds and caret-following cameras from it
-  const keyFrames: number[] = [];
-  {
-    let tt = start;
-    for (let i = 0; i < text.length; i++) {
-      const c = text[i];
-      tt += per + (rand(i * 7.3 + seed) - 0.5) * per * 0.9 + (c === ' ' ? per * 0.6 : c === ',' || c === '.' ? per * 2.5 : 0);
-      keyFrames.push(Math.ceil(tt));
-    }
-  }
-  return { shown: text.slice(0, shown), done: shown >= text.length, doneAt, keyFrames };
+  const { chars, times } = typingSchedule(text, start, fps, cps, seed, burst);
+  const n = times.filter((t) => frame >= t).length;
+  return { shown: chars.slice(0, n).join(''), done: n === chars.length, doneAt: times.at(-1) ?? start, keyFrames: times.map(Math.ceil) };
 };
 
 export const Typing: React.FC<{
@@ -806,14 +779,16 @@ const EMPTY_BOX: GlyphBox = { ...rect(0, 0, 0, 0), ink: rect(0, 0, 0, 0), baseli
  *   // on screen, for a line centred at (960, 540): x = 960 - L.width / 2 + dot.cx, y = 540 - L.height / 2 + dot.cy
  */
 export const useTextLayout = (text: string, style: React.CSSProperties): TextLayout => {
-  const [layout, setLayout] = React.useState<TextLayout>({ ready: false, width: 0, height: 0, baseline: 0, xHeight: 0, xMid: 0, chars: [], words: [] });
-  const [handle] = React.useState(() => delayRender('measure text layout'));
-  const done = React.useRef(false);
-  const key = JSON.stringify([text, style.fontFamily, style.fontSize, style.fontWeight, style.letterSpacing, style.fontStyle, style.lineHeight, style.fontVariationSettings, style.fontFeatureSettings]);
+  const [measured, setMeasured] = React.useState<{ key: string; layout: TextLayout }>();
+  const key = JSON.stringify([
+    text, style.fontFamily, style.fontSize, style.fontWeight, style.fontStyle, style.lineHeight,
+    style.letterSpacing, style.wordSpacing, style.direction, style.fontVariationSettings, style.fontFeatureSettings,
+  ]);
   React.useLayoutEffect(() => {
-    let alive = true;
+    const handle = delayRender('measure text layout');
+    let pending = true;
     whenFace(style, text).then(() => {
-      if (!alive) return;
+      if (!pending) return;
       const el = document.createElement('div');
       Object.assign(el.style, { position: 'absolute', visibility: 'hidden', whiteSpace: 'pre', left: '-9999px', top: '0', display: 'inline-block' });
       for (const [k, v] of Object.entries(style)) (el.style as unknown as Record<string, string>)[k] = typeof v === 'number' && k !== 'fontWeight' && k !== 'lineHeight' ? `${v}px` : String(v);
@@ -861,18 +836,19 @@ export const useTextLayout = (text: string, style: React.CSSProperties): TextLay
         i = j;
       }
       el.remove();
-      setLayout({ ready: true, width: box.width, height: box.height, baseline, xHeight, xMid, chars, words });
-      if (!done.current) {
-        done.current = true;
-        continueRender(handle);
-      }
+      setMeasured({ key, layout: { ready: true, width: box.width, height: box.height, baseline, xHeight, xMid, chars, words } });
+      pending = false;
+      continueRender(handle);
     });
     return () => {
-      alive = false;
+      if (pending) continueRender(handle);
+      pending = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, handle]);
-  return layout;
+  }, [key]);
+  // A reused line can have fewer boxes than the next frame's text.
+  if (measured?.key === key) return measured.layout;
+  return { ready: false, width: 0, height: 0, baseline: 0, xHeight: 0, xMid: 0, chars: [], words: [] };
 };
 
 const pick = <T,>(list: T[], index: number) => list[index < 0 ? list.length + index : index];

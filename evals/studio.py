@@ -11,6 +11,7 @@ import tempfile
 import wave
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "cinetic-studio"
@@ -714,9 +715,35 @@ def exercise(root, font):
     )
     report = json.loads((root / "test.review" / "report.json").read_text(encoding="utf-8"))
     assert report["frames"] == 120 and not report["errors"]
+    # The same one-frame square covers 4x4 proxy pixels in either orientation.
+    for w, h, x, y in ((192, 108, 96, 20), (108, 192, 20, 96)):
+        def flash(t, frame):
+            rgb = np.full((h, w, 3), 32, np.uint8)
+            if frame == 2:
+                rgb[y : y + 8, x : x + 8] = 224
+            return rgb
+
+        clip = root / f"flash-{w}x{h}.mp4"
+        st.render(flash, clip, .2, w, h, 25)
+        clips = [clip]
+        if h > w:
+            # Still 9:16 on screen, even though the coded frame is wider than tall.
+            clips.append(root / "flash-anamorphic.mp4")
+            subprocess.run([
+                "ffmpeg", "-nostdin", "-v", "error", "-i", str(clip),
+                "-vf", "scale=216:192,setsar=1/2", "-c:v", "libx264", str(clips[-1]),
+            ], check=True)
+        expected = [round((x + 4) / w, 3), round((y + 4) / h, 3)]
+        for movie_path in clips:
+            cli("review.py", movie_path, "--silent", "--width", "64")
+            proof = json.loads((movie_path.with_suffix(".review") / "report.json").read_bytes())
+            assert proof["inspect"]["local_flashes_xy"] == {"2": expected}, movie_path
+
     # A correct VUI can mask a conflicting MP4 nclx in ffprobe's merged stream.
     tags = json.loads(cli("review.py", movie, "--color-only"))
     assert not tags["errors"] and tags["stream"]["color_space"] == "bt709"
+    with patch.dict("os.environ", AV_LOG_FORCE_COLOR="1"):
+        assert json.loads(cli("review.py", movie, "--color-only")) == tags
     for side in ("container", "first_avc"):
         assert report["headers"][side] == tags[side]
     if tags["container"].get("colour_primaries") == 1:
