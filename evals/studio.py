@@ -769,6 +769,16 @@ def exercise(root, font):
         (root / "rotated.review" / "report.json").read_text(encoding="utf-8")
     )
     assert rotated_report["dimensions"] == [90, 160] and not rotated_report["errors"]
+    # A 160x90 raster with 1:2 pixels displays as 90x80 after the quarter turn.
+    anamorphic = root / "anamorphic.mp4"
+    subprocess.run([
+        "ffmpeg", "-nostdin", "-v", "error", "-display_rotation", "90",
+        "-i", str(movie), "-c", "copy", "-aspect", "8:9", str(anamorphic),
+    ], check=True)
+    cli("review.py", anamorphic, "--size", "90x160", "--width", "90", "--radius", "0",
+        "--frame", "10", "--detail", "10", "45", "150", "--out", "anamorphic.review")
+    strip = (root / "anamorphic.review" / "strip-00010.png").read_bytes()
+    assert int.from_bytes(strip[20:24], "big") == 80 + 4  # Two border pixels per side.
     report_path = root / "study.json"
     pace = root / "pace.json"
     cli("tempo.py", movie, "--out", pace, "--tail", ".35")

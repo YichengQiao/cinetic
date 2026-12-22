@@ -736,12 +736,17 @@ def player(src, out, report, change, peaks):
     (out / "index.html").write_text(page, encoding="utf8")
 
 
-def display_size(video):
-    """Return presented dimensions after applying rotation metadata."""
+def display_geometry(video):
+    """Return decoded pixel dimensions and the sheet aspect after rotation."""
     width, height = video["width"], video["height"]
+    # ffprobe includes pixel aspect in the display ratio, but not rotation.
+    aspect = video.get("display_aspect_ratio", "")
+    ratio = Fraction(width, height)
+    if re.fullmatch(r"[1-9]\d*:[1-9]\d*", aspect):
+        ratio = Fraction(aspect.replace(":", "/"))
     if any(int(r.get("rotation", 0)) % 180 for r in video.get("side_data_list", [])):
-        return height, width
-    return width, height
+        return height, width, 1 / ratio
+    return width, height, ratio
 
 
 def inspect(src, out, args):
@@ -759,8 +764,7 @@ def inspect(src, out, args):
         fps = float(Fraction(video["r_frame_rate"]))
     if fps <= 0:
         raise ValueError("Invalid playback rate.")
-    width, height = display_size(video)
-    ratio = width / height
+    width, height, ratio = display_geometry(video)
     # Grey proxy. Mean absolute frame delta and range are signals to inspect, never a taste score.
     size = 96 * 54
     proc = subprocess.Popen(
