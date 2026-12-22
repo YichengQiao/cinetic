@@ -26,8 +26,10 @@ console.log(`Sheet fixtures: ${dir}`);
 const sibling = path.join(dir, 'proof.safe.png');
 fs.writeFileSync(sibling, 'keep me');
 for (const half of [false, true]) {
+  // A shell splits an unquoted list at spaces after commas.
+  const frames = half ? ['0,30,60'] : ['0,', '30,', '60'];
   execFileSync(process.execPath, [path.resolve('scripts/frames.mjs'), 'sheet', '--film', 'tall',
-    '--frames', '0,30,60', '--safe', '--out', 'proof.png', ...(half ? ['--half'] : [])],
+    '--frames', ...frames, '--safe', '--out', 'proof.png', ...(half ? ['--half'] : [])],
     { cwd: dir, stdio: 'inherit' });
   const rgb = execFileSync('ffmpeg', ['-v', 'error', '-i', 'proof.png', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
     { cwd: dir, maxBuffer: 8 * 1024 * 1024 });
@@ -45,4 +47,10 @@ for (const half of [false, true]) {
   assert.deepEqual({ sibling: fs.existsSync(sibling) && fs.readFileSync(sibling, 'utf8'), edges: edges.length },
     { sibling: 'keep me', edges: 6 });
   edges.forEach((x, i) => assert.ok(Math.abs(x - expected[i]) <= 1, `edge ${i}: ${x} vs ${expected[i]}`));
+}
+for (const frames of [[], ['0,,60'], ['0,30,'], ['0,30.5,60']]) {
+  assert.throws(() => execFileSync(process.execPath, [path.resolve('scripts/frames.mjs'), 'sheet',
+    '--film', 'tall', '--frames', ...frames, '--out', 'invalid.png'], { cwd: dir, stdio: 'pipe' }),
+  /--frames needs/);
+  assert.ok(!fs.existsSync(path.join(dir, 'invalid.png')));
 }
