@@ -1280,7 +1280,9 @@ async function cmdSheet(args) {
     if (!c.file) return;
     inputs.push('-i', c.file);
     const cl = L.cells[i];
-    chains.push(`[${k}:v]scale=${cl.w}:${cl.h}:force_original_aspect_ratio=decrease,pad=${cl.w}:${cl.h}:(ow-iw)/2:(oh-ih)/2:color=0x0b0c0e,setsar=1,format=rgb24[c${k}]`);
+    // Fit the display aspect before padding the cell, including non-square pixels.
+    const fit = `scale='max(1,min(${cl.w},round(${cl.h}*dar)))':'max(1,min(${cl.h},round(${cl.w}/dar)))'`;
+    chains.push(`[${k}:v]${fit},setsar=1,pad=${cl.w}:${cl.h}:(ow-iw)/2:(oh-ih)/2:color=0x0b0c0e,format=rgb24[c${k}]`);
     chains.push(`[${last}][c${k}]overlay=${cl.x}:${cl.y}[o${k}]`); last = `o${k}`; k++;
   });
   if (font) {
@@ -1461,7 +1463,10 @@ export function probeFile(file) {
   // FFmpeg autorotates before applying the grade and plate crops.
   const turned = v.side_data_list?.some(({ rotation }) => Math.abs(rotation) % 180 === 90);
   const [width, height] = turned ? [v.height, v.width] : [v.width, v.height];
-  return { width, height, codec: v.codec_name, pix_fmt: v.pix_fmt, still: isStill, duration: isStill ? null : Number(j.format?.duration || v.duration) || null,
+  const [a, b] = (v.sample_aspect_ratio || '').split(':').map(Number);
+  // Pixel aspect scales the coded horizontal axis, which becomes vertical on a quarter turn.
+  const pixels = a > 0 && b > 0 && a !== b ? { pixelAspect: turned ? b / a : a / b, displayWidth: turned ? width : width * a / b } : {};
+  return { width, height, ...pixels, codec: v.codec_name, pix_fmt: v.pix_fmt, still: isStill, duration: isStill ? null : Number(j.format?.duration || v.duration) || null,
     fps: isStill ? null : Number(rate(v.avg_frame_rate || v.r_frame_rate).toFixed(3)) || null, frames: Number(v.nb_frames) || null, bitrate: Number(j.format?.bit_rate) || null, bytes: Number(j.format?.size) || null,
     colour: [v.color_primaries, v.color_transfer, v.color_space].filter(Boolean).join('/') || null, audio: (j.streams || []).some((s) => s.codec_type === 'audio') };
 }
@@ -1690,6 +1695,16 @@ export function focusCrop(w, h, aspect, fx = 0.5, fy = 0.5, zoom = 1) {
   const x = Math.round(Math.min(Math.max(fx * w - cw / 2, 0), w - cw)); const y = Math.round(Math.min(Math.max(fy * h - ch / 2, 0), h - ch));
   return { x, y, w: cw, h: ch };
 }
+// Crop in decoded pixels, then use the existing resize to make square pixels.
+function framing({ width, height, pixelAspect = 1, displayWidth = width }, aspect, fx, fy, limit) {
+  const crop = aspect ? focusCrop(width, height, aspect / pixelAspect, fx, fy) : null;
+  const w = crop?.w ?? width;
+  if (pixelAspect === 1) return { crop, width: Math.min(limit, w) & ~1 };
+  const out = Math.max(2, Math.min(limit, Math.round(w * displayWidth / width)) & ~1);
+  const ratio = aspect ?? width * pixelAspect / height;
+  return { crop, width: out, height: Math.max(2, 2 * Math.round(out / ratio / 2)) };
+}
+
 const f3 = (v) => Number(v).toFixed(3).replace(/\.?0+$/, '') || '0';
 /** The most any look stretches or flattens a picture's range (x1.3 either way). */
 export const STRETCH = 1.3;
@@ -1751,13 +1766,14 @@ export function hueOf(v) {
  * strength = how far toward the look (0 = the picture as it is, 1 = the look, up to 1.5); colour = a saturation
  * multiplier after it (--chroma); hueSat = ffmpeg has the huesaturation filter (night's warm drain). Pure (tested).
  */
-export function gradeFilter(lookName, { accent = '#2f7d8c', splitHue = null, stats = null, crop = null, width = 2400, grain, video = false, speed = 1, colour = 1, strength = 1, hueSat = true } = {}) {
+export function gradeFilter(lookName, { accent = '#2f7d8c', splitHue = null, stats = null, crop = null, width = 2400, height = -2, grain, video = false, speed = 1, colour = 1, strength = 1, hueSat = true } = {}) {
   const L = LOOKS[lookName];
   if (!L) throw new Usage(`unknown look ${lookName}: ${Object.keys(LOOKS).join(', ')}`);
   const hue = hexToOklch(accent)[2];
   const f = [];
   if (crop) f.push(`crop=${crop.w}:${crop.h}:${crop.x}:${crop.y}`);
-  f.push(`scale=${width}:-2:flags=lanczos`);
+  f.push(`scale=${width}:${height}:flags=lanczos`);
+  if (height > 0) f.push('setsar=1');
   if (speed !== 1) f.push(`setpts=PTS/${f3(speed)}`);
   f.push('format=gbrp');
   // how far toward the look: every move below is a blend from the picture (s = 0) to the look (s = 1)
@@ -1851,9 +1867,9 @@ async function cmdGrade(args) {
     const p = probeFile(file); if (!p) { console.error(`skip ${file}: not an image or video ffprobe can read`); continue; }
     const video = !p.still;
     const stats = measure(file);
-    const crop = aspect ? focusCrop(p.width, p.height, aspect, fx, fy) : null;
-    const w = Math.min(width, crop ? crop.w : p.width) - (Math.min(width, crop ? crop.w : p.width) % 2);
-    const vf = gradeFilter(look, { accent, splitHue, stats, crop, width: w, grain, video, speed, colour, strength, hueSat });
+    const frame = framing(p, aspect, fx, fy, width);
+    const { crop } = frame;
+    const vf = gradeFilter(look, { accent, splitHue, stats, ...frame, grain, video, speed, colour, strength, hueSat });
     const out = path.join(outDir, `${path.basename(file).replace(/\.[^.]+$/, '')}.${args.suffix || look}.${video ? 'mp4' : 'jpg'}`);
     const argv = video
       ? [...(trim ? ['-ss', String(trim.start)] : []), '-i', file, ...(trim ? ['-t', String(trim.dur / speed)] : []), '-an', '-filter_complex', `[0:v]${vf}[v]`, '-map', '[v]', ...videoEncode({ scrub: Boolean(args.scrub) }),
@@ -2187,9 +2203,9 @@ export function plateSplitHue(name, accent = null) {
   return C >= 0.04 && h >= 195 && h < 266 ? h : (g.split ?? null);
 }
 
-export function plateFilter(name, { stats = null, crop = null, width = 2400, accent = '#2f7d8c', filmAccent = null, strength = 1, hueSat = true, video = false } = {}) {
+export function plateFilter(name, { stats = null, crop = null, width = 2400, height = -2, accent = '#2f7d8c', filmAccent = null, strength = 1, hueSat = true, video = false } = {}) {
   const g = PLATES[name].grade;
-  const vf = gradeFilter(g.look, { accent, splitHue: plateSplitHue(name, filmAccent), stats, crop, width, grain: 0.12, video, strength, hueSat });
+  const vf = gradeFilter(g.look, { accent, splitHue: plateSplitHue(name, filmAccent), stats, crop, width, height, grain: 0.12, video, strength, hueSat });
   const extra = [];
   if (g.warm) extra.push(hueSat ? `huesaturation=saturation=${f3(Math.max(-1, g.warm * strength))}:colors=r+y` : `eq=saturation=${f3(1 + g.warm * 0.3 * strength)}`);
   const eq = [];
@@ -2250,10 +2266,10 @@ async function cmdPlate(args) {
   if (!p) throw new Error(`${file}: not an image or clip ffprobe can read`);
   const video = !p.still;
   const [fx, fy] = args.focus ? String(args.focus).split(',').map(Number) : P.focus;
-  const crop = focusCrop(p.width, p.height, 16 / 9, fx, fy);
-  const width = Math.min(Math.round(num(args, 'width', video ? 1920 : 2400, 640, 3840)), crop.w) & ~1;
+  const frame = framing(p, 16 / 9, fx, fy, Math.round(num(args, 'width', video ? 1920 : 2400, 640, 3840)));
+  const { crop, width } = frame;
   const accent = args.accent && /^#[0-9a-f]{6}$/i.test(args.accent) ? args.accent : '#2f7d8c';
-  const vf = plateFilter(name, { stats: measure(file), crop, width, accent, filmAccent: args.accent ? accent : null, strength: num(args, 'strength', 1, 0, 1.5), hueSat: hasHueSat(), video });
+  const vf = plateFilter(name, { stats: measure(file), ...frame, accent, filmAccent: args.accent ? accent : null, strength: num(args, 'strength', 1, 0, 1.5), hueSat: hasHueSat(), video });
   fs.mkdirSync(to, { recursive: true });
   const out = path.join(to, `${name}.${video ? 'mp4' : 'jpg'}`);
   if (video) ff(['-i', file, '-an', '-filter_complex', `[0:v]${vf}[v]`, '-map', '[v]', ...videoEncode({}), '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', '-y', out], `plate ${name}`);
