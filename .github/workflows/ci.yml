@@ -20,9 +20,9 @@ jobs:
           sw_vers
           uname -m
           git ls-tree HEAD skills/cinetic/kit skills/cinetic-studio evals
-          test "$(git rev-parse HEAD:skills/cinetic/kit)" = 0a07b4b22f272b0fc1d21457727842419d97a8a8
-          test "$(git rev-parse HEAD:skills/cinetic-studio)" = deb99ec49d7eb2c378124e1a4739fd7b359cc5e1
-          test "$(git rev-parse HEAD:evals)" = 52aa2ed2ba37c85fb65e3f750a34ece67dd280a8
+          test "$(git rev-parse HEAD:skills/cinetic/kit)" = dafbd31839855b6d9ffdcf84121ab937b6c0d62f
+          test "$(git rev-parse HEAD:skills/cinetic-studio)" = 99ee56bf6320379738208af2009f2bad2946f930
+          test "$(git rev-parse HEAD:evals)" = 50db0c68dc3d58f291226b6d155fe6d5de89f7eb
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
@@ -35,6 +35,12 @@ jobs:
           node skills/cinetic/kit/scripts/new-film.mjs "$tmp/film" --name "Probe" --no-install
           ln -s "$PWD/skills/cinetic/kit/node_modules" "$tmp/film/node_modules"
           (cd "$tmp/film" && npx tsc --noEmit)
+      - name: Check a project path with spaces, a number sign and CJK text
+        run: |
+          film="$(mktemp -d)/剪辑 #1"
+          node skills/cinetic/kit/scripts/new-film.mjs "$film" --name "Studio 字幕" --no-install
+          ln -s "$PWD/skills/cinetic/kit/node_modules" "$film/node_modules"
+          (cd "$film" && npx tsc --noEmit)
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -68,3 +74,13 @@ jobs:
           test "$(git rev-parse 8a21efddd4a095a4c93540fbacb4ecc1bcd18484:$file)" = 43d0a3e71e7c209b25710d4123361d851b603f1c
           git show "8a21efddd4a095a4c93540fbacb4ecc1bcd18484:$file" > "$file"
           python evals/studio.py
+
+      - name: Check reused and freshly mounted text in Chrome
+        if: ${{ !cancelled() }}
+        working-directory: skills/cinetic/kit
+        env:
+          CINETIC_BROWSER: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+        run: |
+          "$CINETIC_BROWSER" --version
+          node evals/layout-change.mjs
+          echo "All nine pairs of frames matched"
