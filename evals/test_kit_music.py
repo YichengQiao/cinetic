@@ -53,9 +53,9 @@ class MusicCacheTests(unittest.TestCase):
         self.server.server_close()
         self.thread.join(timeout=5)
 
-    def fetch(self, name, alias="bed"):
+    def fetch(self, name, alias="bed", ext="wav"):
         return subprocess.run([
-            "node", str(SCRIPT), "music", f"http://127.0.0.1:{self.server.server_port}/{name}.wav",
+            "node", str(SCRIPT), "music", f"http://127.0.0.1:{self.server.server_port}/{name}.{ext}",
             "--as", alias, "--page", f"https://example.com/{name}", "--licence", "cc0",
             "--credit", name,
         ], cwd=self.film, capture_output=True, text=True, timeout=20)
@@ -82,6 +82,20 @@ class MusicCacheTests(unittest.TestCase):
         index = json.loads((music / "music.json").read_text("utf-8"))
         self.assertEqual(index["bed"]["credit"], "one")
         self.assertEqual(index["alternative"]["credit"], "two")
+
+    def test_new_extension_does_not_displace_the_existing_credit(self):
+        # Two valid WAV suffixes exercise different output paths without a transcoder.
+        (self.sources / "two.wav").rename(self.sources / "two.wave")
+        first = self.fetch("one")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        music = self.film / "public/music"
+        receipt = (music / "music.json").read_bytes()
+        collision = self.fetch("two", ext="wave")
+        self.assertNotEqual(collision.returncode, 0)
+        self.assertIn("--as", collision.stderr)
+        self.assertEqual(self.requests, ["/one.wav"])
+        self.assertFalse((music / "bed.wave").exists())
+        self.assertEqual((music / "music.json").read_bytes(), receipt)
 
     def test_unregistered_cached_file_is_not_given_an_unverified_source(self):
         music = self.film / "public/music"

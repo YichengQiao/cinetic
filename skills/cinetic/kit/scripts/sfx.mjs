@@ -283,10 +283,13 @@ ${list.length} tracks${mood.length ? `, ordered by fit to "${flag('mood')}"` : '
   const out = path.join(dir, `${name}${ext}`);
   const idxPath = path.join(dir, 'music.json');
   const idx = readJson(idxPath, {});
-  if (fs.existsSync(out) && idx[name]?.url !== url) {
-    throw new Error(`${out} already exists for another or unknown source; choose a new --as name.`);
+  // The receipt is keyed by alias, even when a different extension changes the output path.
+  const previous = idx[name];
+  const cached = fs.existsSync(out);
+  if (previous?.url !== url && (cached || (previous?.src && fs.existsSync(path.join(film, 'public', previous.src))))) {
+    throw new Error(`Music alias "${name}" already has a file from another or unknown source; choose a new --as name.`);
   }
-  if (!fs.existsSync(out)) console.log(`got ${name} (${Math.round((await download(url, out)) / 1024)} kB)`);
+  if (!cached) console.log(`got ${name} (${Math.round((await download(url, out)) / 1024)} kB)`);
   idx[name] = {
     src: `music/${name}${ext}`,
     title: t?.title,
