@@ -717,20 +717,27 @@ function writePng(out, W, H, rgb) {
   fs.writeFileSync(out, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(scan)), chunk('IEND', Buffer.alloc(0))]));
 }
 
+const joinCellWidth = (aspect, full) => (aspect >= 1 ? 960 : 540) * (full ? 2 : 1);
+
 /**
  * joins --file: the same join images cut from a RENDERED file (the final), so a polish fix is checked on what ships.
  * Every frame named by the rows is decoded in one ffmpeg pass (zero-based decoded frame numbers), scaled to the cell and
  * laid out as the Joins composition does: a band naming the join, the frame number on each cell, the move outlined.
  */
-function joinsFromFile(file, rows, plan, cols, cellW, dir, base) {
-  const pr = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-count_packets', '-show_entries', 'stream=width,height,avg_frame_rate,r_frame_rate,nb_read_packets', '-of', 'json', file], { encoding: 'utf8' });
+function joinsFromFile(file, rows, plan, cols, full, dir, base) {
+  const pr = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-count_packets', '-show_entries', 'stream=width,height,display_aspect_ratio,avg_frame_rate,r_frame_rate,nb_read_packets:stream_side_data=rotation', '-of', 'json', file], { encoding: 'utf8' });
   const st = pr.status === 0 ? JSON.parse(pr.stdout).streams?.[0] : null;
   if (!st?.width) { console.error(`joins: cannot read a video stream from ${file}`); process.exit(1); }
   const rate = (v) => { const [a, b = 1] = String(v).split('/').map(Number); return a / b; };
   const fps = rate(st.avg_frame_rate) || rate(st.r_frame_rate) || 30;
   const total = Number(st.nb_read_packets) || Infinity;
-  const cw = cellW % 2 ? cellW + 1 : cellW;
-  const ch = Math.round((cw * st.height) / st.width / 2) * 2;
+  // ffprobe includes pixel aspect in the display ratio. FFmpeg then rotates before scaling.
+  const [a, b] = (st.display_aspect_ratio || '').split(':').map(Number);
+  const ratio = a > 0 && b > 0 ? a / b : st.width / st.height;
+  const turned = st.side_data_list?.some(({ rotation }) => Math.abs(rotation) % 180 === 90);
+  const aspect = turned ? 1 / ratio : ratio;
+  const cw = joinCellWidth(aspect, full);
+  const ch = Math.max(2, Math.round(cw / aspect / 2) * 2);
   const clampF = (f) => Math.max(0, Math.min(total - 1, f));
   const want = [...new Set(rows.flatMap((r) => r.frames.map(clampF)))].sort((a, b) => a - b);
   const pics = new Map();
@@ -1340,11 +1347,8 @@ if (cmd === 'sheet') {
   // --file out/main.mp4: cut the join images from the rendered file (the final), not from the composition
   const fromFile = opt('file');
   if (fromFile && !fs.existsSync(fromFile)) { console.error(`joins: no file ${fromFile}`); process.exit(1); }
-  const probeSize = (f) => spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', f], { encoding: 'utf8' }).stdout.trim().split(',').map(Number);
-  const { width: FW, height: FH } = fromFile ? (([w, h]) => ({ width: w, height: h }))(probeSize(fromFile)) : filmEntry();
   const full = has('full');
   const cols = full ? 3 : 6;
-  const cell = (FW >= FH ? 960 : 540) * (full ? 2 : 1);
   const MAX = 36; // frames of a move shown one by one; a longer move is sampled evenly
   const rows = [], plan = [];
   for (const sp of specs) {
@@ -1367,13 +1371,15 @@ if (cmd === 'sheet') {
   const dir = opt('out', 'out/joins');
   if (fromFile) {
     const base = `${path.basename(fromFile).replace(/\.[^.]+$/, '')}-final`;
-    const { outs, cell: cw } = joinsFromFile(fromFile, rows, plan, cols, cell, dir, base);
+    const { outs, cell: cw } = joinsFromFile(fromFile, rows, plan, cols, full, dir, base);
     for (const o of outs) console.log(`join: ${o}`);
     console.log(`${outs.length} join image${outs.length === 1 ? '' : 's'} cut from ${fromFile} (rows of ${cols}, ${cw} px cells, decoded frame numbers): each move from 2 frames before its first to 4 after its last. A polish row closes only on these images of the final.`);
     const bare = specs.filter((s) => s.len === null).map((s) => s.at);
     if (bare.length) console.log(`  given without a length: ${bare.join(', ')}: only the ${2 * pad + 1} frames round each. Give each move's first frame and length (--at ${bare[0]}+14)`);
     process.exit(0);
   }
+  const { width, height } = filmEntry();
+  const cell = joinCellWidth(width / height, full);
   const seq = path.join(dir, `_frames_${process.pid}`); // no dot: Remotion reads a dot as an extension
   fs.mkdirSync(seq, { recursive: true });
   const props = { film, rows, cols, cell };
