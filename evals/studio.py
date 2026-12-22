@@ -11,6 +11,7 @@ import tempfile
 import wave
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "cinetic-studio"
@@ -298,6 +299,16 @@ def exercise(root, font):
 
     check_motion_tools(root, cli)
     print("Checking shaped title motion, matched pixels and script intervals")
+    # Some Skia backends omit spaces from getPaths. Counting outlines alone
+    # misses a shift of the last two letters onto the wrong source indices.
+    def outlines_only(self, ids):
+        return [p for i in ids if (p := self.getPath(i)) is not None and not p.isEmpty()]
+
+    with patch.object(sk.Font, "getPaths", outlines_only):
+        spaced = lt.shape(font, "A B A").place(88, 0, 100)
+    assert [c.start for c in spaced.clusters] == [0, 2, 4]
+    assert spaced.select("A", 1).path == spaced.clusters[-1].path
+
     line = kt.title(font, "Take it or leave it", size=118)
     groups = kt.Phrase(line, ["Take it", "or", "leave it"])
     early = groups.at(13, (0, 20, 40), duration=12, lead=5)
