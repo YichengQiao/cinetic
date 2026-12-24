@@ -4,6 +4,8 @@ const cursiveLetter = /(?=\p{L})(?:\p{Script=Arabic}|\p{Script=Syriac}|\p{Script
 
 export const hasCursiveLetter = (text: string) => cursiveLetter.test(text);
 
-// Compose letters such as alef with hamza before removing optional marks.
+// Compose hamza before folding optional Arabic marks. Thai tones and Indic
+// vowels can still be separate marks after NFC and belong to the letter.
 export const accentKey = (word: string) =>
-  word.toLowerCase().normalize('NFC').replace(/[\u0640\u064b-\u065f\u0670\u200c\u200d]/gu, '').replace(/[^\p{L}\p{N}]/gu, '');
+  word.toLowerCase().normalize('NFC').replace(/[\u0640\u064b-\u065f\u0670\u200c\u200d]/gu, '')
+    .match(/[\p{L}\p{N}]\p{M}*/gu)?.join('') ?? '';

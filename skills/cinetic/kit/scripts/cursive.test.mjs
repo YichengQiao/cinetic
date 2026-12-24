@@ -18,3 +18,10 @@ test('Words accents keep hamza and dakuten distinct from the unmarked letter', (
   assert.equal(accentKey('か\u3099く'), accentKey('がく'));
   assert.notEqual(accentKey('か\u3099く'), accentKey('かく'));
 });
+
+test('Words accents preserve attached marks that have no NFC composition', () => {
+  assert.equal(new Set(['ขาว', 'ข่าว', 'ข้าว'].map(accentKey)).size, 3);
+  assert.notEqual(accentKey('कि'), accentKey('की'));
+  assert.equal(accentKey('ข่าว！'), accentKey('ข่าว'));
+  assert.equal(accentKey('API\u0651،'), accentKey('api'));
+});
