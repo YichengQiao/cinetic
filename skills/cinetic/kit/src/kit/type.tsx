@@ -25,6 +25,13 @@ export type Arrive =
 export type Leave = 'none' | 'cut' | 'rise' | 'fall' | 'blur' | 'scale';
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+const cjk = /[\p{Script_Extensions=Han}\p{Script_Extensions=Hiragana}\p{Script_Extensions=Katakana}，！？：；（）]/u;
+
+// Inline-block letters cannot use the browser's normal CJK line breaks. Keep Latin runs
+// and closing marks together, and carry an opening bracket to the following character.
+const canBreak = (left: string, right: string) =>
+  (cjk.test(left) || cjk.test(right)) && !/^[\p{Ps}\p{Pi}]/u.test(left) &&
+  !/^[\p{Pe}\p{Pf}\p{Po}ー々ぁぃぅぇぉっゃゅょァィゥェォッャュョ]/u.test(right);
 
 type WordsProps = {
   text: string;
@@ -176,6 +183,7 @@ export const Words: React.FC<WordsProps> = ({
     // punctuation is never coloured: a tinted unit's trailing marks keep the line's own colour
     const tail = !tintPunctuation && ((isAccent && accentStyle?.color) || bornColor) ? charTail ?? punctTail(content) : '';
     const { color: accentColor, ...accentRest } = (isAccent ? accentStyle : undefined) ?? {};
+    const wrap = width && by !== 'char';
     const inner = (
       <span
         style={{
@@ -185,7 +193,9 @@ export const Words: React.FC<WordsProps> = ({
           filter: filter || undefined,
           opacity,
           transformOrigin: arrive === 'flip' ? '50% 100%' : '50% 60%',
-          whiteSpace: 'pre',
+          whiteSpace: wrap ? 'pre-wrap' : 'pre',
+          maxWidth: wrap ? width : undefined,
+          lineBreak: wrap ? 'strict' : undefined,
           ...(tail ? accentRest : { color: bornColor, ...(isAccent ? accentStyle : null) }),
         }}
       >
@@ -225,10 +235,15 @@ export const Words: React.FC<WordsProps> = ({
                   if (by === 'char' && !cursive) {
                     // Segment indices and the start of the punctuation suffix are both UTF-16 offsets.
                     const end = w.length - punctTail(w).length;
-                    word = <span style={{ display: 'inline-block', whiteSpace: 'nowrap' }}>
-                      {Array.from(graphemes.segment(w), ({ segment, index }, ci) =>
-                        unit(segment, `${wi}-${ci}`, isAccent, index >= end ? segment : ''))}
-                    </span>;
+                    const groups: React.ReactNode[][] = [[]];
+                    let previous = '';
+                    for (const { segment, index } of graphemes.segment(w)) {
+                      if (width && previous && canBreak(previous, segment)) groups.push([]);
+                      groups.at(-1)!.push(unit(segment, `${wi}-${index}`, isAccent, index >= end ? segment : ''));
+                      previous = segment;
+                    }
+                    word = groups.map((group, i) =>
+                      <span key={i} style={{ display: 'inline-block', whiteSpace: 'nowrap' }}>{group}</span>);
                   } else {
                     word = unit(w, `${wi}`, isAccent);
                   }
