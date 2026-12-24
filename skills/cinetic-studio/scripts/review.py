@@ -444,13 +444,14 @@ def script_windows(beats, n, fps, questions):
                    seconds=b["read_seconds"], role=b.get("role", ""))
         rows.append(row)
         if words > 1 and (z - a) * 4.5 < fps * words:
-            questions.append([a, "Try this phrase on mute. Are any of its words already familiar?"])
+            row["pace_note"] = "Try this phrase on mute. Are any of its words already familiar?"
         elif words == 1 and len(line) > 1:
-            questions.append([
-                a,
+            row["pace_note"] = (
                 "The whitespace-based reading-pace check did not assess this unspaced caption. "
-                "Review its actual visible interval.",
-            ])
+                "Review its actual visible interval."
+            )
+        if "pace_note" in row:
+            questions.append([a, row["pace_note"]])
     if cursor < n:
         gaps.append([cursor, n])
     total = sum(z - a for a, z in intervals)

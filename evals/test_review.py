@@ -33,15 +33,19 @@ class ScriptReadingPaceTests(unittest.TestCase):
                 row = report["script"]["lines"][0]
                 self.assertEqual((row["words"], row["seconds"]), (1, until / 60))
                 self.assertIn([0, UNASSESSED], report["questions"])
+                self.assertEqual(row["pace_note"], UNASSESSED)
 
     def test_spaced_caption_uses_the_reading_pace_question(self):
         report = self.check("Your editing agent turns a sentence into a film")
         self.assertIn([0, PACE], report["questions"])
         self.assertNotIn([0, UNASSESSED], report["questions"])
+        self.assertEqual(report["script"]["lines"][0]["pace_note"], PACE)
+        self.assertNotIn("pace_note", self.check("One two", 180)["script"]["lines"][0])
 
     def test_single_character_caption_is_not_flagged(self):
         report = self.check("你")
         self.assertEqual(report["questions"], [[0, "Does the final frame identify the product?"]])
+        self.assertNotIn("pace_note", report["script"]["lines"][0])
 
 
 if __name__ == "__main__":

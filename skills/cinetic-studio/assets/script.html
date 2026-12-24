@@ -53,6 +53,7 @@ h2{font-size:16px;font-weight:550;letter-spacing:-.022em}.label{font-size:12px;c
 .jump em,.jump small,.compare small{font:12px/1.35 var(--mono);color:var(--muted);padding-top:2px}.jump small,.compare small{text-align:right}
 .jump b{font-weight:450;font-size:16px;letter-spacing:-.016em;display:block;white-space:normal;overflow-wrap:anywhere}
 .jump span span{display:block;color:var(--muted);font-size:12px;line-height:1.4;margin-top:3px;overflow-wrap:anywhere}
+.jump span .pace{color:var(--gold)}
 .jump[aria-current=true]{background:#192d2c}.jump[aria-current=true] em,.jump[aria-current=true] b{color:var(--mint)}
 .jump:focus-visible,.compare:focus-visible{outline-offset:-2px}
 section.bottom{border-top:1px solid var(--hair);margin:26px 0 0;padding:18px 0 28px}
@@ -278,6 +279,11 @@ function choose(i,f=0,resume=false){
  for(let j=0;j<lines.length;j++){
   const item=lines[j],b=el('button'),copy=el('span');
   b.className='jump';copy.append(el('b',item.line));if(item.role)copy.append(el('span',item.role));
+  if(item.pace_note){
+   const note=el('span',item.words===1?'Pace not assessed · Check timing':'Review reading pace');
+   note.className='pace';note.title=item.pace_note;copy.append(note);
+   b.setAttribute('aria-description',item.pace_note)
+  }
   b.append(el('em',seconds(item.first)+'s'),copy,el('small',item.seconds.toFixed(2)+'s'));
   b.onclick=()=>phrase(j);list.append(b)
  }
