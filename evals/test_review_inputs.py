@@ -1,5 +1,6 @@
 """Exercise review output collisions with a disposable silent movie."""
 
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -9,6 +10,7 @@ import unittest
 REVIEW = Path(__file__).resolve().parents[1] / "skills/cinetic-studio/scripts/review.py"
 CUES = b"frame,action\n0,Opening scene\n"
 EDIT = b'[{"frame":0,"kind":"product","label":"Opening scene"}]'
+JOIN = b'[{"frame":0,"kind":"product","label":"Cut","join":[0,1,3]}]'
 
 
 class ReviewInputs(unittest.TestCase):
@@ -83,6 +85,26 @@ class ReviewInputs(unittest.TestCase):
         except OSError as error:
             self.skipTest(str(error))
         self.assert_rejected("--cues", cues, "--detail", "1", "8", "8")
+
+    def test_launch_join_sheet_alias(self):
+        edit = self.root / "edit.json"
+        edit.write_bytes(JOIN)
+        try:
+            (self.out / "join-01.png").hardlink_to(edit)
+        except OSError as error:
+            self.skipTest(str(error))
+        self.assert_rejected("--launch", "--edit", edit)
+
+    def test_launch_join_motion(self):
+        edit = self.root / "edit.json"
+        edit.write_bytes(JOIN)
+        result = self.review("--launch", "--edit", edit)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads((self.out / "report.json").read_text(encoding="utf8"))
+        join = report["edit"]["joins"][0]
+        self.assertEqual(join["contact_delta"], 0)
+        self.assertIsNone(join["peak_frame"])
+        self.assertTrue((self.out / "join-01.png").is_file())
 
     def test_invalid_frame_preserves_cues(self):
         cues = self.out / "delta.csv"
