@@ -26,6 +26,26 @@ export type Leave = 'none' | 'cut' | 'rise' | 'fall' | 'blur' | 'scale';
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
+// Animated characters are inline blocks, so the browser cannot apply its usual CJK line breaks.
+// Keep opening marks with the next character and closing marks with the previous one.
+const eastAsian = /[\p{Script_Extensions=Han}\p{Script_Extensions=Hiragana}\p{Script_Extensions=Katakana}\p{Script=Hangul}，！？：；（）]/u;
+const characterRuns = (parts: Intl.SegmentData[], width: number, draw: (part: Intl.SegmentData) => React.ReactNode) => {
+  const runs: React.ReactNode[][] = [[]];
+  let group: React.ReactNode[] = [];
+  for (const [i, part] of parts.entries()) {
+    group.push(draw(part));
+    const next = parts[i + 1]?.segment;
+    if (next && (/^[\p{Ps}\p{Pi}]/u.test(part.segment) || /^[\p{Pe}\p{Pf}\p{Po}ー々ぁぃぅぇぉっゃゅょァィゥェォッャュョ]/u.test(next))) continue;
+    runs.at(-1)!.push(group.length === 1 ? group[0] : <span key={i} style={{ whiteSpace: 'nowrap' }}>{group}</span>);
+    group = [];
+    if (next && (eastAsian.test(part.segment) || eastAsian.test(next))) runs.push([]);
+  }
+  // Keep Latin names together if they fit, but let a name wider than the entire box wrap.
+  return runs.map((run, i) => (
+    <span key={i} style={{ display: 'inline-block', maxWidth: width, whiteSpace: 'normal' }}>{run}</span>
+  ));
+};
+
 type WordsProps = {
   text: string;
   /** Frame the build starts (relative to the Sequence). */
@@ -225,10 +245,11 @@ export const Words: React.FC<WordsProps> = ({
                   if (by === 'char' && !cursive) {
                     // Segment indices and the start of the punctuation suffix are both UTF-16 offsets.
                     const end = w.length - punctTail(w).length;
-                    word = <span style={{ display: 'inline-block', whiteSpace: 'nowrap' }}>
-                      {Array.from(graphemes.segment(w), ({ segment, index }, ci) =>
-                        unit(segment, `${wi}-${ci}`, isAccent, index >= end ? segment : ''))}
-                    </span>;
+                    const draw = ({ segment, index }: Intl.SegmentData) =>
+                      unit(segment, `${wi}-${index}`, isAccent, index >= end ? segment : '');
+                    word = width ? characterRuns(Array.from(graphemes.segment(w)), width, draw) : (
+                      <span style={{ display: 'inline-block', whiteSpace: 'nowrap' }}>{Array.from(graphemes.segment(w), draw)}</span>
+                    );
                   } else {
                     word = unit(w, `${wi}`, isAccent);
                   }
