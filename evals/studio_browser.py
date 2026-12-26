@@ -109,6 +109,15 @@ def phrasing(page, assets, font):
     assert read("starts") == [4, 23, 41]
     assert read("Math.abs(parts[1].x - parts[0].x - c.measureText(groups[0]).width)") < 0.01
     assert '"".join(groups)' in find("#code").text_content()
+
+    # A break inside a character would export a recipe that Phrase rejects.
+    for broken in ("か|\u3099く|せい", "Cafe|\u0301剪|輯", "ก|\u0e49า|ว", "一|\ufe00鍵|剪輯"):
+        line.fill(broken)
+        assert "character" in find("#warning").text_content()
+        assert all(find(key).is_disabled() for key in ("#copy", "#html", "#save"))
+    line.fill("Cafe\u0301|剪|輯")
+    assert read("line.text") == "Cafe\u0301剪輯" and read("starts") == [4, 23, 41]
+    assert find("#copy").is_enabled() and find("#html").is_enabled()
     find("#restart").click()
     assert find("#spaces").is_checked()
 

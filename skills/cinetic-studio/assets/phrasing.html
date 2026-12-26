@@ -442,6 +442,7 @@ function settings(){
   const settle=soft?7*px('decay'):px('length')
   return {soft,center,settle,move:center?px('move'):0,lead:center?px('lead'):0}
 }
+const segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter():null
 function separator(){return $('spaces').checked?' ':''}
 function recipe(){
   const v=settings()
@@ -473,18 +474,24 @@ function measure(ctx){
 function typeset(){
   measure(c)
   let prefix=''
-  const text=groups.join(separator())
+  const gap=separator(),text=groups.join(gap)
+  // Segment the complete line. Each group is drawn into a separate mask.
+  const chars=!gap&&segmenter?.segment(text)
   const metrics=c.measureText(text)
   const left=-metrics.actualBoundingBoxLeft, right=metrics.actualBoundingBoxRight
   const x=(W-left-right)/2,y=(H+metrics.actualBoundingBoxAscent-metrics.actualBoundingBoxDescent)/2
   line={text,x,y,w:right-left,height:metrics.actualBoundingBoxAscent+metrics.actualBoundingBoxDescent+2}
   let l=Infinity,r=-Infinity
   parts=groups.map(word=>{
+    if(!gap&&prefix){
+      const split=chars?chars.containing(prefix.length).index!==prefix.length:/^\p{M}/u.test(word)
+      if(split)line.splitCharacter=true
+    }
     const a=prefix?c.measureText(prefix).width:0,m=c.measureText(word)
     const start=x+a-m.actualBoundingBoxLeft,end=x+a+m.actualBoundingBoxRight
     const top=y-m.actualBoundingBoxAscent,bottom=y+m.actualBoundingBoxDescent
     l=Math.min(l,start);r=Math.max(r,end)
-    prefix+=word+separator()
+    prefix+=word+gap
     return {word,x:x+a,y,start,end,top,bottom,shift:(W-l-r)/2}
   })
   parts.at(-1).shift=0
@@ -738,6 +745,7 @@ function adjust(){
   const error=$('warning')
   const problem=!groups.length?'Use one to eight groups with words on both sides of each break.'
     :/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(line.text)?'Remove control characters from the line.'
+    :line.splitCharacter?'Move the break after the whole character, including its marks.'
     :parts.some(p=>!(p.end>p.start&&p.bottom>p.top))?'Each group needs visible ink.'
     :line.w>.82*W?'The ink crosses the title margin. Shorten the line or change the size.'
     :held<=0?'The last group is still moving at the end.'
