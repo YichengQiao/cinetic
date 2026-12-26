@@ -1,28 +1,32 @@
-name: Intel macOS integration
+name: Studio 3.1 on Intel macOS
 on:
   push:
     branches: [test/macos-intel-integration]
 permissions:
   contents: read
-env:
-  SKILL: cinetic
 jobs:
   integration:
     if: github.repository == 'YichengQiao/cinetic'
     runs-on: macos-15-intel
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Check the tested source trees
+          ref: 4e6447d37e90d556ccb455fd58b93980212de413
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: 7120e3cc887374f1619a3bfc3bbe435178977de4
+          path: review-check
+      - name: Verify both checkouts and the shared kit
         run: |
           sw_vers
           uname -m
-          git ls-tree HEAD skills/cinetic/kit skills/cinetic-studio evals
-          test "$(git rev-parse HEAD:skills/cinetic/kit)" = a338ee4807b4b14391c348cc94610a8b11dfb367
-          test "$(git rev-parse HEAD:skills/cinetic-studio)" = a982f7f5bb8a0ebdbceb5a334c02fc3a32917e8f
-          test "$(git rev-parse HEAD:evals)" = 126af432b65222f070842979119f294c51aea08f
+          test "$(git rev-parse HEAD)" = 4e6447d37e90d556ccb455fd58b93980212de413
+          test "$(git -C review-check rev-parse HEAD)" = 7120e3cc887374f1619a3bfc3bbe435178977de4
+          test "$(git rev-parse HEAD:skills/cinetic/kit)" = 5d9abb39e3fd6ab97548d893c9dc54c13881f90d
+          test "$(git -C review-check rev-parse HEAD:skills/cinetic/kit)" = "$(git rev-parse HEAD:skills/cinetic/kit)"
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
@@ -35,16 +39,15 @@ jobs:
           node skills/cinetic/kit/scripts/new-film.mjs "$tmp/film" --name "Probe" --no-install
           ln -s "$PWD/skills/cinetic/kit/node_modules" "$tmp/film/node_modules"
           (cd "$tmp/film" && npx tsc --noEmit)
-      - name: Check a project path with spaces, a number sign and CJK text
-        run: |
-          film="$(mktemp -d)/剪辑 #1"
-          node skills/cinetic/kit/scripts/new-film.mjs "$film" --name "Studio 字幕" --no-install
-          ln -s "$PWD/skills/cinetic/kit/node_modules" "$film/node_modules"
-          (cd "$film" && npx tsc --noEmit)
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Use prebuilt macOS media tools
+      - name: Check unspaced group boundaries and exports in Chrome
+        run: |
+          python -m pip install --only-binary=:all: playwright==1.66.1
+          python evals/studio_browser.py --channel chrome
+      - name: Prepare FFmpeg for the review tests
+        if: ${{ !cancelled() }}
         run: |
           python -m pip install --only-binary=:all: imageio-ffmpeg==0.6.0
           npm install --prefix "$RUNNER_TEMP/media" --ignore-scripts --no-audit --no-fund @ffprobe-installer/darwin-x64@5.1.0
@@ -53,50 +56,7 @@ jobs:
           cp "$RUNNER_TEMP/media/node_modules/@ffprobe-installer/darwin-x64/ffprobe" "$RUNNER_TEMP/bin/"
           chmod +x "$RUNNER_TEMP/bin/ffprobe"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      - name: Install Studio dependencies
-        run: |
-          ffmpeg -version
-          ffprobe -version
-          python -m pip install --only-binary=:all: numpy==2.2.6 scipy==1.15.3 skia-python==144.1 uharfbuzz==0.57.0 opencv-python-headless==4.12.0.88
-      - name: Check clip colors and output aliases
-        working-directory: skills/cinetic/kit
-        run: |
-          node evals/grade-color.mjs
-          node --test evals/asset-outputs.mjs
-      - name: Run unmodified Python tests on the combined tree
+      - name: Check join sheets, input aliases and normal refreshes
         if: ${{ !cancelled() }}
-        run: python -m unittest discover -s evals -v
-      - name: Run the full Studio evaluation with the lettering.py fix from PR 43
-        if: ${{ !cancelled() }}
-        run: |
-          git fetch --no-tags --depth=1 https://github.com/Leonxlnx/cinetic.git refs/pull/43/head
-          file=skills/cinetic-studio/scripts/lettering.py
-          test "$(git rev-parse 8a21efddd4a095a4c93540fbacb4ecc1bcd18484:$file)" = 43d0a3e71e7c209b25710d4123361d851b603f1c
-          git show "8a21efddd4a095a4c93540fbacb4ecc1bcd18484:$file" > "$file"
-          python evals/studio.py
-
-      - name: Check reused and freshly mounted text in Chrome
-        if: ${{ !cancelled() }}
-        working-directory: skills/cinetic/kit
-        env:
-          CINETIC_BROWSER: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
-        run: |
-          "$CINETIC_BROWSER" --version
-          node evals/layout-change.mjs
-      - name: Check portrait transitions and contact sheet guides
-        if: ${{ !cancelled() }}
-        working-directory: skills/cinetic/kit
-        env:
-          CINETIC_BROWSER: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
-        run: |
-          node evals/check-turns.mjs
-          node evals/sheet-safe.mjs
-
-      - name: Render typing and mixed-script wrapping checks
-        if: ${{ !cancelled() }}
-        working-directory: skills/cinetic/kit
-        env:
-          CINETIC_BROWSER: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
-        run: |
-          node node_modules/@remotion/cli/remotion-cli.js still evals/typing.tsx Typing out/typing.png --browser-executable="$CINETIC_BROWSER" --log=error
-          node node_modules/@remotion/cli/remotion-cli.js still evals/words-width.tsx Width out/width.png --browser-executable="$CINETIC_BROWSER" --log=error
+        working-directory: review-check
+        run: python -m unittest discover -s evals -p test_review_inputs.py -v
