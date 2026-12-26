@@ -236,6 +236,7 @@ footer{padding-top:16px}
    </div>
    <div class="lineHead"><label for="copyline">One line</label><span class="quiet">Use <b class="chosen">|</b> to split groups</span></div>
    <input aria-describedby="warning" dir="ltr" id="copyline" spellcheck="false" autocapitalize="off" type="text" maxlength="160" value="How do you | search | for a sound?">
+   <label class="check"><input id="spaces" type="checkbox" checked>Add spaces between groups</label>
    <p id="warning" hidden role="status"></p>
    <div class="fields"><span>Typeface</span><button id="pickFont" type="button" title="Use a local regular or medium sans TTF or OTF">Choose font…</button><input id="file" type="file" hidden accept=".ttf,.otf"></div>
    <label class="fields"><span>Paper</span><select id="scheme"><option value="light">Warm white</option><option value="night">Night</option><option value="ink">Ultramarine</option></select></label>
@@ -272,7 +273,7 @@ const $=id=>document.getElementById(id)
 const plate=$('plate'),c=plate.getContext('2d',{alpha:false})
 const W=1920,H=1080,frames=150,tracking=-.027
 const media=window.matchMedia('(prefers-reduced-motion: reduce)')
-const inputs=['copyline','size','scheme','style','lead','move','drop','blur','decay','length','balance','tint']
+const inputs=['copyline','spaces','size','scheme','style','lead','move','drop','blur','decay','length','balance','tint']
 const colors={light:['#f5f2eb','#1b1916','#ef551c'],night:['#13141a','#fff8eb','#8b8bff'],ink:['#1235ce','#f7f8ff','#65ecff']}
 const label=n=>String(n).padStart(3,'0')
 const px=id=>Number($(id).value)
@@ -441,6 +442,7 @@ function settings(){
   const settle=soft?7*px('decay'):px('length')
   return {soft,center,settle,move:center?px('move'):0,lead:center?px('lead'):0}
 }
+function separator(){return $('spaces').checked?' ':''}
 function recipe(){
   const v=settings()
   const color=str=>'0xff'+str.slice(1)
@@ -454,7 +456,7 @@ function recipe(){
   return ['import kinetic as kt','','# Set font to your own regular or medium sans file. A 1920 × 1080 stage.',
     ...(recording?['# First frame in the local recording at 60 fps: '+onset+'.']:[]),
     'groups = '+arg,'starts = '+list,
-    'title = kt.title(font, " ".join(groups), size='+px('size')+', tracking='+tracking+')',
+    'title = kt.title(font, '+JSON.stringify(separator())+'.join(groups), size='+px('size')+', tracking='+tracking+')',
     'phrase = kt.Phrase(title, groups)',
     ...(v.soft?[]:['height = title.ink[3] - title.ink[1] + 2']),'','',
     'def words(canvas, f):','    # Draw on your artwork. Preview background '+color(paper)+'.',
@@ -471,7 +473,7 @@ function measure(ctx){
 function typeset(){
   measure(c)
   let prefix=''
-  const text=groups.join(' ')
+  const text=groups.join(separator())
   const metrics=c.measureText(text)
   const left=-metrics.actualBoundingBoxLeft, right=metrics.actualBoundingBoxRight
   const x=(W-left-right)/2,y=(H+metrics.actualBoundingBoxAscent-metrics.actualBoundingBoxDescent)/2
@@ -482,7 +484,7 @@ function typeset(){
     const start=x+a-m.actualBoundingBoxLeft,end=x+a+m.actualBoundingBoxRight
     const top=y-m.actualBoundingBoxAscent,bottom=y+m.actualBoundingBoxDescent
     l=Math.min(l,start);r=Math.max(r,end)
-    prefix+=word+' '
+    prefix+=word+separator()
     return {word,x:x+a,y,start,end,top,bottom,shift:(W-l-r)/2}
   })
   parts.at(-1).shift=0
@@ -594,7 +596,7 @@ function phraseFilm(take){
     words(ctx,f)
   }
   window.cinetic={canvas,fps:60,frames:150,ready,draw,words}
-  canvas.setAttribute('aria-label',take.parts.map(p=>p.word).join(' '))
+  canvas.setAttribute('aria-label',take.text)
   if(new URLSearchParams(location.search).get('cinetic')==='render')return
   ready.then(()=>{
     let playing=false,frame=149,origin,id=0
@@ -648,7 +650,7 @@ function artFor(word,i){
 }
 function shot(){
   if(!valid)throw Error('Check the line and timing first.')
-  const take={...cues(),parts:parts.map(artFor)}
+  const take={...cues(),text:line.text,parts:parts.map(artFor)}
   const data=JSON.stringify(take,null,2).replaceAll('<','\\u003c').replaceAll('>','\\u003e').replaceAll('&','\\u0026')
   const program=[animateInk,inkColor,paintWords,phraseFilm].map(fn=>fn.toString()).join('\n\n')
   return ['<!doctype html>','<html lang="en"><head><meta charset="utf-8">',

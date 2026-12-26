@@ -102,6 +102,16 @@ def phrasing(page, assets, font):
     assert not find("#balance").is_visible()
     find("#restart").click()
 
+    # A group boundary can mark an onset without adding a space to the copy.
+    line.fill("一句話，|變成|一部片。")
+    find("#spaces").uncheck()
+    assert read("line.text") == "一句話，變成一部片。"
+    assert read("starts") == [4, 23, 41]
+    assert read("Math.abs(parts[1].x - parts[0].x - c.measureText(groups[0]).width)") < 0.01
+    assert '"".join(groups)' in find("#code").text_content()
+    find("#restart").click()
+    assert find("#spaces").is_checked()
+
     # Two and a half seconds of silence. Exercise the local audio clock,
     # including a late inset which requires padding at the end of the file.
     clip = assets.parent.parent / "silence.wav"
