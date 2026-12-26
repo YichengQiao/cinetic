@@ -190,7 +190,10 @@ def _nearest(times, t):
     j = int(np.searchsorted(times, t))
     if j == 0 or j == len(times):
         return min(j, len(times) - 1)
-    return j - 1 if t - times[j - 1] <= times[j] - t else j
+    # Keep midpoint ties on the earlier picture even after subtracting the first PTS.
+    before = round(t - times[j - 1], 6)
+    after = round(times[j] - t, 6)
+    return j - 1 if before <= after else j
 
 
 def study(path, tracking="auto"):

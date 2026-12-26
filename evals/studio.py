@@ -777,6 +777,19 @@ def exercise(root, font):
     st.render(flashes, cuts, 2, 64, 48, 10)
     assert study.study(cuts, tracking="off")["changes"] == [8, 14]
 
+    # At 25 fps, 0.3 s and 0.9 s each fall halfway between two pictures.
+    def panel(t, frame):
+        return np.full((64, 48, 3), 255 if 7 <= frame < 22 else 0, np.uint8)
+
+    portrait, shifted = root / "portrait-25.mp4", root / "shifted-25.mp4"
+    st.render(panel, portrait, 2, 48, 64, 25)
+    subprocess.run([
+        "ffmpeg", "-nostdin", "-v", "error", "-n", "-i", str(portrait),
+        "-c", "copy", "-output_ts_offset", "0.04", str(shifted),
+    ], check=True)
+    for clip in (portrait, shifted):
+        assert study.study(clip, tracking="off")["changes"] == [7, 22]
+
     # Examine an isolated dark value and an empty field at a fixed exposure.
     sample_box = np.full((100, 160, 3), 255, np.uint8)
     band = [.35, .35, .66, .72]
