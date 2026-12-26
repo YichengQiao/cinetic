@@ -20,9 +20,9 @@ jobs:
           sw_vers
           uname -m
           git ls-tree HEAD skills/cinetic/kit skills/cinetic-studio evals
-          test "$(git rev-parse HEAD:skills/cinetic/kit)" = dafbd31839855b6d9ffdcf84121ab937b6c0d62f
-          test "$(git rev-parse HEAD:skills/cinetic-studio)" = 99ee56bf6320379738208af2009f2bad2946f930
-          test "$(git rev-parse HEAD:evals)" = 50db0c68dc3d58f291226b6d155fe6d5de89f7eb
+          test "$(git rev-parse HEAD:skills/cinetic/kit)" = a338ee4807b4b14391c348cc94610a8b11dfb367
+          test "$(git rev-parse HEAD:skills/cinetic-studio)" = a982f7f5bb8a0ebdbceb5a334c02fc3a32917e8f
+          test "$(git rev-parse HEAD:evals)" = 126af432b65222f070842979119f294c51aea08f
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
@@ -63,7 +63,7 @@ jobs:
         run: |
           node evals/grade-color.mjs
           node --test evals/asset-outputs.mjs
-      - name: Run unmodified Python tests on the ten-PR tree
+      - name: Run unmodified Python tests on the combined tree
         if: ${{ !cancelled() }}
         run: python -m unittest discover -s evals -v
       - name: Run the full Studio evaluation with the lettering.py fix from PR 43
@@ -83,4 +83,20 @@ jobs:
         run: |
           "$CINETIC_BROWSER" --version
           node evals/layout-change.mjs
-          echo "All nine pairs of frames matched"
+      - name: Check portrait transitions and contact sheet guides
+        if: ${{ !cancelled() }}
+        working-directory: skills/cinetic/kit
+        env:
+          CINETIC_BROWSER: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+        run: |
+          node evals/check-turns.mjs
+          node evals/sheet-safe.mjs
+
+      - name: Render typing and mixed-script wrapping checks
+        if: ${{ !cancelled() }}
+        working-directory: skills/cinetic/kit
+        env:
+          CINETIC_BROWSER: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+        run: |
+          node node_modules/@remotion/cli/remotion-cli.js still evals/typing.tsx Typing out/typing.png --browser-executable="$CINETIC_BROWSER" --log=error
+          node node_modules/@remotion/cli/remotion-cli.js still evals/words-width.tsx Width out/width.png --browser-executable="$CINETIC_BROWSER" --log=error
