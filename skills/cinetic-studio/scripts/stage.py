@@ -540,6 +540,14 @@ def _digest(path):
     return h.hexdigest()
 
 
+def _concat_root(root):
+    # Keep the Windows extended prefix on generated files, but spare the four
+    # characters in CreateProcess's working directory on local drives.
+    if os.name == "nt" and root.drive.startswith("\\\\?\\") and root.drive.endswith(":"):
+        return Path(str(root)[4:])
+    return root
+
+
 def _parts(scene, out, start, stop, settings, samples, check, cache, inputs, revision, chunk):
     """Keep immutable parts under a content key. Only finished, intact parts are reusable."""
     if not isinstance(chunk, int) or chunk < 1:
@@ -554,24 +562,19 @@ def _parts(scene, out, start, stop, settings, samples, check, cache, inputs, rev
     def stamps():
         return tuple((s.st_size, s.st_mtime_ns) for s in map(Path.stat, paths))
 
+    if os.name == "nt":
+        # The digest directory and the part names add over 100 characters.
+        root = os.path.abspath(cache)
+        cache = Path(root if root.startswith("\\\\") else "\\\\?\\" + root)
+        # CreateProcess needs room for the trailing backslash and NUL in MAX_PATH.
+        cwd = _concat_root(cache)
+        if len(str(cwd).encode("utf-16-le")) // 2 + 2 > 260:
+            raise ValueError("Choose a shorter cache path for FFmpeg's working directory.")
+
     before = stamps()
     fps = settings["fps"]
     counts = [int(samples(i / fps)) for i in range(start, stop)] if callable(samples) else samples
-    # The digest directory and part names add over 100 characters to the cache
-    # path. Use extended paths on local Windows drives for the generated files.
-    if os.name == "nt":
-        root = os.path.abspath(cache)
-        if not root.startswith("\\"):
-            cache = Path("\\\\?\\" + root)
-        cache.mkdir(exist_ok=True, parents=True)
-    # Check the Windows working directory at the version probe, before drawing.
-    try:
-        version = sp.check_output(["ffmpeg", "-version"], cwd=cache if os.name == "nt" else None)
-    except NotADirectoryError as exc:
-        if getattr(exc, "winerror", None) == 267:
-            raise ValueError("FFmpeg cannot start in this cache. Choose a shorter cache path.") from exc
-        raise
-    encoder = hashlib.sha256(version).hexdigest()
+    encoder = hashlib.sha256(sp.check_output(["ffmpeg", "-version"])).hexdigest()
     recipe = [
         settings,
         start,
@@ -768,7 +771,7 @@ def _assemble(parts, folder, out, fps, total):
                 ],
                 # Only generated names enter the concat URL. Start one level
                 # higher so the digest does not lengthen the Windows working directory.
-                cwd=folder.parent,
+                cwd=_concat_root(folder.parent),
                 check=True,
             )
         finally:

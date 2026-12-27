@@ -20,14 +20,19 @@ finally:
 class CachePaths(unittest.TestCase):
     def test_deep_cache_resume(self):
         parent = tempfile.gettempdir()
-        if os.name == "nt" and not parent.startswith("\\"):
+        local = os.name == "nt" and not parent.startswith("\\")
+        if local:
             # Let TemporaryDirectory remove the long part names too.
             parent = "\\\\?\\" + parent
         with tempfile.TemporaryDirectory(dir=parent) as raw:
-            root = Path(raw.removeprefix("\\\\?\\") if os.name == "nt" and not raw.startswith("\\\\?\\UNC\\") else raw)
-            cache = root / "剪辑 #1"
+            root = Path(raw[4:] if local else raw)
+            cache = root / "剪辑 #1 🎬"
             while len(str(cache)) < 228:
                 cache /= "approved shots"
+            if local:
+                # Reach the Windows working directory limit, counting the emoji as two units.
+                padding = 258 - len(str(cache).encode("utf-16-le")) // 2
+                cache = cache.with_name(cache.name + "a" * padding)
             calls = []
 
             def scene(t, frame):
@@ -42,3 +47,10 @@ class CachePaths(unittest.TestCase):
             self.assertEqual(report, [(0, 6, "reused"), (6, 12, "reused")])
             self.assertEqual(calls, [])
             self.assertEqual((root / "first.mp4").read_bytes(), (root / "second.mp4").read_bytes())
+
+            if local:
+                options["cache"] = cache.with_name(cache.name + "b")
+                with self.assertRaisesRegex(ValueError, "shorter cache path"):
+                    stage.render(scene, root / "too-deep.mp4", **options)
+                self.assertEqual(calls, [])
+                self.assertFalse((root / "too-deep.mp4").exists())
