@@ -769,6 +769,18 @@ def exercise(root, font):
         (root / "rotated.review" / "report.json").read_text(encoding="utf-8")
     )
     assert rotated_report["dimensions"] == [90, 160] and not rotated_report["errors"]
+    # The same turn in H.264 frame data is absent from ffprobe -show_streams.
+    # At 45 degrees FFmpeg rotates within the original canvas.
+    for name, source, w, h in (
+        ("in-band", ["-i", str(movie), "-bsf:v", "h264_metadata=display_orientation=insert:rotate=90"], 90, 160),
+        ("diagonal", ["-display_rotation", "45", "-i", str(movie)], 160, 90),
+    ):
+        clip = root / f"{name}.mp4"
+        subprocess.run([
+            "ffmpeg", "-nostdin", "-v", "error", *source, "-c", "copy", str(clip),
+        ], check=True)
+        cli("review.py", clip, "--size", f"{w}x{h}", "--width", "64", "--radius", "0",
+            "--detail", "10", str(w - 1), str(h - 1), "--out", f"{name}.review")
     # A 160x90 raster with 1:2 pixels displays as 90x80 after the quarter turn.
     anamorphic = root / "anamorphic.mp4"
     subprocess.run([

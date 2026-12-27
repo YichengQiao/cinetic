@@ -736,17 +736,22 @@ def player(src, out, report, change, peaks):
     (out / "index.html").write_text(page, encoding="utf8")
 
 
-def display_geometry(video):
-    """Return decoded pixel dimensions and the sheet aspect after rotation."""
-    width, height = video["width"], video["height"]
-    # ffprobe includes pixel aspect in the display ratio, but not rotation.
-    aspect = video.get("display_aspect_ratio", "")
-    ratio = Fraction(width, height)
-    if re.fullmatch(r"[1-9]\d*:[1-9]\d*", aspect):
-        ratio = Fraction(aspect.replace(":", "/"))
-    if any(int(r.get("rotation", 0)) % 180 for r in video.get("side_data_list", [])):
-        return height, width, 1 / ratio
-    return width, height, ratio
+def display_geometry(src):
+    """Read the raster and pixel aspect that FFmpeg actually sends to the sheets."""
+    # Rotation can live on a frame instead of the track. Let the decoder apply
+    # it, including the decision to transpose or keep the canvas for odd angles.
+    # wrapped_avframe gives the framecrc header without packing a raw image.
+    header = run([
+        "ffmpeg", "-nostdin", "-v", "error", "-threads", "1", "-i", str(src),
+        "-map", "0:v:0", "-frames:v", "1", "-c:v", "wrapped_avframe", "-f", "framecrc", "-",
+    ]).stdout
+    size = re.search(r"#dimensions 0: (\d+)x(\d+)", header)
+    if not size:
+        raise ValueError("Cannot read decoded picture dimensions.")
+    width, height = map(int, size.groups())
+    sar = re.search(r"#sar 0: ([1-9]\d*/[1-9]\d*)", header)
+    pixel = Fraction(sar[1]) if sar else 1
+    return width, height, Fraction(width, height) * pixel
 
 
 def inspect(src, out, args):
@@ -764,7 +769,7 @@ def inspect(src, out, args):
         fps = float(Fraction(video["r_frame_rate"]))
     if fps <= 0:
         raise ValueError("Invalid playback rate.")
-    width, height, ratio = display_geometry(video)
+    width, height, ratio = display_geometry(src)
     # Grey proxy. Mean absolute frame delta and range are signals to inspect, never a taste score.
     size = 96 * 54
     proc = subprocess.Popen(
