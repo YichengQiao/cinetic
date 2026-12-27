@@ -7,22 +7,25 @@ permissions:
 jobs:
   outlines:
     if: github.repository == 'YichengQiao/cinetic'
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 3
+          fetch-depth: 1
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
-          python-version: '3.12'
+          python-version: '3.13'
       - name: Install Studio lettering dependencies
         run: |
           python -m pip install --only-binary=:all: numpy==2.2.6 skia-python==144.1 uharfbuzz==0.57.0
       - name: Fetch public pull requests for the pinned snapshots
         run: |
           git fetch --no-tags --depth=1 https://github.com/Leonxlnx/cinetic.git \
+            3f7836b6b7b49f09c4b9768d8930b1ca8004164b 07e41b240ad41e3831732b2257e491882b6c4ef3 \
             refs/pull/21/head refs/pull/26/head refs/pull/27/head refs/pull/28/head refs/pull/43/head
+      - name: Check Studio 3.1 zoom coverage after a space
+        run: python -B evals/native_zoom.py
       - name: Check actual glyph indices and selected outlines
         run: python -B evals/native_outlines.py
