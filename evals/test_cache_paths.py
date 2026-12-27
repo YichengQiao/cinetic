@@ -1,0 +1,44 @@
+"""Keep a render resumable when the generated parts exceed a normal Windows path."""
+
+import os
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+import unittest
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills/cinetic-studio/scripts"))
+try:
+    import stage
+finally:
+    sys.path.pop(0)
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "Requires FFmpeg")
+class CachePaths(unittest.TestCase):
+    def test_deep_cache_resume(self):
+        parent = tempfile.gettempdir()
+        if os.name == "nt" and not parent.startswith("\\"):
+            # Let TemporaryDirectory remove the long part names too.
+            parent = "\\\\?\\" + parent
+        with tempfile.TemporaryDirectory(dir=parent) as raw:
+            root = Path(raw.removeprefix("\\\\?\\") if os.name == "nt" and not raw.startswith("\\\\?\\UNC\\") else raw)
+            cache = root / "剪辑 #1"
+            while len(str(cache)) < 228:
+                cache /= "approved shots"
+            calls = []
+
+            def scene(t, frame):
+                calls.append(frame)
+                return np.full((96, 54, 3), 12 * frame, np.uint8)
+
+            options = dict(seconds=0.2, width=54, height=96, fps=60, cache=cache, inputs=[__file__], chunk=6)
+            stage.render(scene, root / "first.mp4", **options)
+            self.assertEqual(calls, list(range(12)))
+            calls.clear()
+            report = stage.render(scene, root / "second.mp4", **options)
+            self.assertEqual(report, [(0, 6, "reused"), (6, 12, "reused")])
+            self.assertEqual(calls, [])
+            self.assertEqual((root / "first.mp4").read_bytes(), (root / "second.mp4").read_bytes())

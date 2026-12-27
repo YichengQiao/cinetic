@@ -7,6 +7,7 @@ import hashlib
 import itertools
 import json
 import math
+import os
 import re
 import shutil
 import subprocess as sp
@@ -556,7 +557,21 @@ def _parts(scene, out, start, stop, settings, samples, check, cache, inputs, rev
     before = stamps()
     fps = settings["fps"]
     counts = [int(samples(i / fps)) for i in range(start, stop)] if callable(samples) else samples
-    encoder = hashlib.sha256(sp.check_output(["ffmpeg", "-version"])).hexdigest()
+    # The digest directory and part names add over 100 characters to the cache
+    # path. Use extended paths on local Windows drives for the generated files.
+    if os.name == "nt":
+        root = os.path.abspath(cache)
+        if not root.startswith("\\"):
+            cache = Path("\\\\?\\" + root)
+        cache.mkdir(exist_ok=True, parents=True)
+    # Check the Windows working directory at the version probe, before drawing.
+    try:
+        version = sp.check_output(["ffmpeg", "-version"], cwd=cache if os.name == "nt" else None)
+    except NotADirectoryError as exc:
+        if getattr(exc, "winerror", None) == 267:
+            raise ValueError("FFmpeg cannot start in this cache. Choose a shorter cache path.") from exc
+        raise
+    encoder = hashlib.sha256(version).hexdigest()
     recipe = [
         settings,
         start,
@@ -740,7 +755,7 @@ def _assemble(parts, folder, out, fps, total):
                     "-auto_convert",
                     "0",
                     "-i",
-                    order.name,
+                    order.relative_to(folder.parent).as_posix(),
                     "-map",
                     "0:v:0",
                     "-c:v",
@@ -751,8 +766,9 @@ def _assemble(parts, folder, out, fps, total):
                     "+faststart",
                     str(movie.resolve()),
                 ],
-                # Concat resolves part names as URLs. Keep '#' in parent folders out of the base URL.
-                cwd=folder,
+                # Only generated names enter the concat URL. Start one level
+                # higher so the digest does not lengthen the Windows working directory.
+                cwd=folder.parent,
                 check=True,
             )
         finally:
