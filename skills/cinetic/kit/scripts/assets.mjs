@@ -1186,6 +1186,14 @@ export function sheetLayout(n, { cols = 4, cellW = 400, aspect = 16 / 9, gutter 
 }
 const FONTS = ['C:/Windows/Fonts/arial.ttf', 'C:/Windows/Fonts/segoeui.ttf', '/System/Library/Fonts/Supplemental/Arial.ttf', '/Library/Fonts/Arial.ttf', '/System/Library/Fonts/Helvetica.ttc',
   '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', '/usr/share/fonts/dejavu/DejaVuSans.ttf', '/usr/share/fonts/TTF/DejaVuSans.ttf'];
+let drawtext;
+function hasDrawtext() {
+  if (drawtext === undefined) {
+    const { stdout } = spawnSync('ffmpeg', ['-hide_banner', '-filters'], { encoding: 'utf8' });
+    drawtext = /\bdrawtext\b/.test(stdout || '');
+  }
+  return drawtext;
+}
 const labelFont = () => FONTS.find((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } }) || null;
 const ffEsc = (s) => String(s).replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, '');
 const labelText = (s, max = 52) => String(s).replace(/[^A-Za-z0-9 #.x/+-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -1275,6 +1283,7 @@ async function cmdSheet(args) {
   }
   const L = sheetLayout(cells.length, { cols: Math.round(num(args, 'cols', 4, 1, 8)), cellW });
   const font = labelFont();
+  const labels = font && hasDrawtext();
   const inputs = []; const chains = [`color=c=0x15171a:s=${L.W}x${L.H}:d=1[bg]`]; let last = 'bg'; let k = 0;
   cells.forEach((c, i) => {
     if (!c.file) return;
@@ -1283,14 +1292,16 @@ async function cmdSheet(args) {
     chains.push(`[${k}:v]scale=${cl.w}:${cl.h}:force_original_aspect_ratio=decrease,pad=${cl.w}:${cl.h}:(ow-iw)/2:(oh-ih)/2:color=0x0b0c0e,setsar=1,format=rgb24[c${k}]`);
     chains.push(`[${last}][c${k}]overlay=${cl.x}:${cl.y}[o${k}]`); last = `o${k}`; k++;
   });
-  if (font) {
+  if (labels) {
     const draws = cells.map((c, i) => `drawtext=fontfile='${ffEsc(font)}':text='${labelText(c.label, Math.floor(L.cellW / 8.6))}':x=${L.cells[i].x + 2}:y=${L.cells[i].labelY}:fontsize=16:fontcolor=0xd8dade`).join(',');
     chains.push(`[${last}]${draws}[out]`); last = 'out';
   }
   fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true }); // --out sheets/x.png into a folder not made yet
   ff([...inputs, '-filter_complex', chains.join(';'), '-map', `[${last}]`, '-frames:v', '1', out], 'sheet');
   console.log(`Sheet ${out} · ${cells.length} cells (${cells.filter((c) => !c.file).length} missing) · ${L.cols} x ${L.rows}${font ? '' : ' · no label font found: cells run left to right, top to bottom'}`);
-  console.log('Look at it. Choose for light, depth and one idea, not for the subject alone; refuse stock gestures. Labels: P people, T text or a logo, soft.');
+  if (font && !labels) console.log('FFmpeg has no drawtext filter: cells run left to right, top to bottom.');
+  const legend = labels ? ' Labels: P people, T text or a logo, soft.' : '';
+  console.log('Look at it. Choose for light, depth and one idea, not for the subject alone; refuse stock gestures.' + legend);
   return 0;
 }
 
