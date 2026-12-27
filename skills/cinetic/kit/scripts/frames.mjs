@@ -717,50 +717,30 @@ function writePng(out, W, H, rgb) {
   fs.writeFileSync(out, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(scan)), chunk('IEND', Buffer.alloc(0))]));
 }
 
-// H.264 can signal a turn on an individual picture. When the matrix disappears,
-// FFmpeg can rebuild the filters and restart select's n at zero. Only these
-// sources need a pass over decoded timestamps. Keep the input time base in both passes.
-function joinFrameTimes(file, stream) {
-  if (stream.codec_name !== 'h264') return null;
-  const first = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-read_intervals', '%+#1',
-    '-show_entries', 'frame_side_data=rotation:stream_side_data=rotation', '-of', 'json', file], { encoding: 'utf8' });
-  const info = first.status === 0 ? JSON.parse(first.stdout) : null;
-  const rotation = (item) => item?.side_data_list?.find((d) => d.rotation != null)?.rotation;
-  const turn = rotation(info?.frames?.[0]);
-  if (turn == null || turn === rotation(info.streams?.[0])) return null;
-  const scan = spawnSync('ffmpeg', ['-v', 'error', '-copyts', '-i', file, '-map', '0:v:0', '-fps_mode', 'passthrough',
-    '-enc_time_base', stream.time_base, '-c:v', 'wrapped_avframe', '-f', 'framecrc', '-'],
-    { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  const times = Array.from((scan.stdout || '').matchAll(/^0,\s*[^,]+,\s*(-?\d+),/gm), (m) => Number(m[1]));
-  if (scan.status !== 0 || !times.length || times.some((t, i) => !Number.isSafeInteger(t) || (i && t <= times[i - 1]))) {
-    throw new Error('joins: cannot identify rotated frames by timestamp in ' + file);
-  }
-  return times;
-}
-
 /**
  * joins --file: the same join images cut from a RENDERED file (the final), so a polish fix is checked on what ships.
- * Each batch selects zero-based decoded frame numbers in one pass. The pictures are scaled to the cell and
+ * Each batch selects zero-based decoded frame numbers. The pictures are scaled to the cell and
  * laid out as the Joins composition does: a band naming the join, the frame number on each cell, the move outlined.
  */
 function joinsFromFile(file, rows, plan, cols, cellW, dir, base) {
-  const pr = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,avg_frame_rate,r_frame_rate,codec_name,time_base:packet=flags', '-of', 'json=compact=1', file], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const pr = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,avg_frame_rate,r_frame_rate,codec_name:packet=flags', '-of', 'json=compact=1', file], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   const probe = pr.status === 0 ? JSON.parse(pr.stdout) : null;
   const st = probe?.streams?.[0];
   if (!st?.width) { console.error(`joins: cannot read a video stream from ${file}`); process.exit(1); }
   const rate = (v) => { const [a, b = 1] = String(v).split('/').map(Number); return a / b; };
   const fps = rate(st.avg_frame_rate) || rate(st.r_frame_rate) || 30;
+  let times;
   // A stream-copy trim can retain discard packets for decoding. They never reach select's frame counter.
-  const times = joinFrameTimes(file, st);
-  const total = times?.length || probe.packets?.reduce((n, p) => n + (p.flags?.includes('D') ? 0 : 1), 0) || Infinity;
+  const total = probe.packets?.reduce((n, p) => n + (p.flags?.includes('D') ? 0 : 1), 0) || Infinity;
   const cw = cellW % 2 ? cellW + 1 : cellW;
   const ch = Math.round((cw * st.height) / st.width / 2) * 2;
-  const clampF = (f) => Math.max(0, Math.min(total - 1, f));
-  const want = [...new Set(rows.flatMap((r) => r.frames.map(clampF)))].sort((a, b) => a - b);
+  const clampF = (f) => Math.max(0, Math.min((times?.length ?? total) - 1, f));
+  const requested = () => [...new Set(rows.flatMap((r) => r.frames.map(clampF)))].sort((a, b) => a - b);
   const pics = new Map();
   const size = cw * ch * 3;
   // select keeps the named frames in order, scaled to the cell (a long list goes in parts to keep the expression short)
-  for (let i = 0; i < want.length; i += 120) {
+  let want = requested();
+  for (let i = 0; i < want.length;) {
     const part = want.slice(i, i + 120);
     // FFmpeg 9 rejects a flat sum of more than 100 terms. Group the tests
     // so a full batch still takes one decode pass.
@@ -769,10 +749,36 @@ function joinsFromFile(file, rows, plan, cols, cellW, dir, base) {
       const terms = part.slice(j, j + 60).map((f) => times ? `eq(pts\\,${times[f]})` : `eq(n\\,${f})`);
       groups.push(`(${terms.join('+')})`);
     }
-    const r = spawnSync('ffmpeg', ['-v', 'error', ...(times ? ['-copyts'] : []), '-i', file, '-map', '0:v:0', '-vf', `select='${groups.join('+')}',scale=${cw}:${ch}:flags=lanczos`, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 2 ** 31 - 1 });
+    // A display matrix can restart select's n anywhere in an H.264 film. On the
+    // first pass, send the same decoded frames to a timestamp log. Cap the RGB
+    // output even if n keeps restarting, but let the log run through the last frame.
+    const trace = i === 0 && !times && st.codec_name === 'h264';
+    const log = trace ? ['-map', '0:v:0', '-vf',
+      "metadata=mode=add:key=join:value=1,metadata=mode=print:key=join:file='pipe\\:2'",
+      '-fps_mode', 'passthrough', '-f', 'null', '-'] : [];
+    const r = spawnSync('ffmpeg', ['-v', 'error', '-i', file, '-map', '0:v:0', '-vf',
+      `select='${groups.join('+')}',scale=${cw}:${ch}:flags=lanczos`, '-frames:v', String(part.length),
+      '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-', ...log], { maxBuffer: 2 ** 31 - 1 });
+    if (trace) {
+      const lines = String(r.stderr || '');
+      if (lines.match(/^frame:0\s/gm)?.length > 1) {
+        // Retry the first batch by timestamp and use the same index for later batches.
+        times = Array.from(lines.matchAll(/^frame:\d+\s+pts:\s*(\S+)/gm), (m) => Number(m[1]));
+        if (r.status !== 0 || !times.length || times.some((t, k) => !Number.isSafeInteger(t) || (k && t <= times[k - 1]))) {
+          throw new Error('joins: cannot identify rotated frames by timestamp in ' + file);
+        }
+        want = requested();
+        continue;
+      }
+    }
     const got = r.stdout ? Math.floor(r.stdout.length / size) : 0;
-    if (r.status !== 0 && !got) { console.error(`joins: ffmpeg could not decode ${file}: ${String(r.stderr || r.error?.message).trim()}`); process.exit(1); }
+    if (r.status !== 0 && !got) {
+      const error = String(r.stderr || r.error?.message).replace(/^(frame:\d+\s+pts:.*|join=1)\r?\n/gm, '').trim();
+      throw new Error(`joins: ffmpeg could not decode ${file}: ${error}`);
+    }
+    if (times && got !== part.length) throw new Error('joins: missing rotated frames in ' + file);
     for (let k = 0; k < Math.min(got, part.length); k++) pics.set(part[k], r.stdout.subarray(k * size, (k + 1) * size));
+    i += part.length;
   }
   const band = Math.max(32, Math.round((cols * cw) / 120));
   const label = Math.max(16, Math.round(Math.max(cw, ch) / 40));

@@ -73,3 +73,26 @@ class JoinSheetTests(unittest.TestCase):
                         h, w = image.shape
                         centres = image[h // 2, w // 6::w // 3]
                         np.testing.assert_allclose(centres, levels[start - 1:start + 2], atol=4)
+
+    def test_rotation_after_the_opening_shot(self):
+        # Join two elementary streams. Only the second shot has an orientation SEI.
+        with tempfile.TemporaryDirectory() as folder:
+            movie = Path(folder) / "two-shots.h264"
+            parts = []
+            rotation = ["-bsf:v", "h264_metadata=display_orientation=insert:rotate=90"]
+            for colour, turn in (("black", []), ("white", rotation)):
+                parts.append(subprocess.check_output([
+                    "ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color={colour}:s=96x96:r=8:d=1",
+                    "-vf", "drawbox=color=gray:t=fill:enable='eq(n,1)'",
+                    "-c:v", "libx264", "-threads", "1", "-bf", "0", *turn, "-f", "h264", "-",
+                ]))
+            movie.write_bytes(b"".join(parts))
+            subprocess.run([
+                "node", FRAMES, "joins", "--file", movie, "--at", "8",
+                "--pad", "1", "--out", folder,
+            ], cwd=folder, check=True, stdout=subprocess.DEVNULL)
+            png = Path(folder) / "two-shots-final-join-8.png"
+            image = cv2.imdecode(np.frombuffer(png.read_bytes(), np.uint8), 0)
+            h, w = image.shape
+            # The last black frame, the white cut and its grey successor.
+            np.testing.assert_allclose(image[h // 2, w // 6::w // 3], [0, 255, 128], atol=4)
