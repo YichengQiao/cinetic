@@ -803,9 +803,11 @@ function lanes(){
   })
 }
 function update(force=false){
-  const words=$('copyline').value.trim().split('|').map(s=>s.trim().replace(/\s+/g,' '))
+  const raw=$('copyline').value.trim().split('|')
+  // Without automatic spacing, only the timing bars disappear from the line.
+  const words=separator()?raw.map(s=>s.trim().replace(/\s+/g,' ')):raw
   const changed=groups.join('|')!==words.join('|')
-  groups=words.every(Boolean)&&words.length<=8?words:[]
+  groups=words.every(s=>s.trim())&&words.length<=8?words:[]
   if(!groups.length){
     if(starts.length)preserved=starts.slice()
     starts=[]

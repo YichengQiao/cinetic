@@ -110,6 +110,22 @@ def phrasing(page, assets, font):
     assert read("Math.abs(parts[1].x - parts[0].x - c.measureText(groups[0]).width)") < 0.01
     assert '"".join(groups)' in find("#code").text_content()
 
+    # Mixed copy can have an explicit gap at just one break.
+    find("#start1").press("ArrowRight")
+    line.fill("用|AI |Studio")
+    assert read("line.text") == "用AI Studio"
+    assert read("Math.abs(parts[2].x - line.x - c.measureText('用AI ').width)") < 0.01
+    assert '"AI "' in find("#code").text_content()
+    line.fill("用|AI|\u200aStudio")
+    assert read("line.text") == "用AI\u200aStudio"
+    line.fill("用|  |Studio")
+    assert find("#html").is_disabled() and find("#copy").is_disabled()
+    line.fill("用|AI |Studio")
+    find("#spaces").check()
+    assert read("line.text") == "用 AI Studio" and read("starts") == [4, 24, 41]
+    find("#start1").press("ArrowLeft")
+    find("#spaces").uncheck()
+
     # A break inside a character would export a recipe that Phrase rejects.
     for broken in ("か|\u3099く|せい", "Cafe|\u0301剪|輯", "ก|\u0e49า|ว", "一|\ufe00鍵|剪輯"):
         line.fill(broken)
