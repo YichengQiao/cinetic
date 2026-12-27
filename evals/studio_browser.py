@@ -110,6 +110,15 @@ def phrasing(page, assets, font):
     assert read("Math.abs(parts[1].x - parts[0].x - c.measureText(groups[0]).width)") < 0.01
     assert '"".join(groups)' in find("#code").text_content()
 
+    # Separately drawn groups should end where the complete prefix ends.
+    line.fill("中|T|aobao")
+    assert read("""() => {
+        const tail = parts[2]
+        const end = tail.x + c.measureText(tail.word).width
+        return Math.abs(end - line.x - c.measureText(line.text).width) < 0.01
+    }""")
+    assert read("starts") == [4, 23, 41]
+
     line.fill("off|line|模式")
     sample = find("#code").text_content()
     assert "breaks=breaks" in sample

@@ -489,7 +489,9 @@ function typeset(){
       const split=chars?chars.containing(prefix.length).index!==prefix.length:/^\p{M}/u.test(word)
       if(split)line.splitCharacter=true
     }
-    const a=prefix?c.measureText(prefix).width:0,m=c.measureText(word)
+    const m=c.measureText(word)
+    // Keep the kerning of pairs such as T|a when the break adds no space.
+    const a=gap?c.measureText(prefix).width:c.measureText(prefix+word).width-m.width
     const start=x+a-m.actualBoundingBoxLeft,end=x+a+m.actualBoundingBoxRight
     const top=y-m.actualBoundingBoxAscent,bottom=y+m.actualBoundingBoxDescent
     l=Math.min(l,start);r=Math.max(r,end)
