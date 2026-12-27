@@ -49,11 +49,16 @@ def title(file, text, *, size=88, frame=(1920, 1080), center=(0.5, 0.5), margin=
     run = place()
     cuts = tuple(map(operator.index, breaks))
     if cuts:
-        # For Of|fice, release the first f but let the next group keep its fi.
-        spans = tuple((c.start, cut, 0) for c in run.clusters for cut in cuts
-                      if c.start < cut < c.start + len(c.text))
-        if spans:
-            run = place({"liga": spans})
+        # Of|fice keeps its fi. In f|f|fl, releasing the first f can form
+        # a new ffl across the next cut, so check the reshaped line again.
+        spans = set()
+        while True:
+            crossing = {(c.start, cut, 0) for c in run.clusters for cut in cuts
+                        if c.start < cut < c.start + len(c.text)}
+            if crossing <= spans:
+                break  # Phrase still rejects required clusters.
+            spans.update(crossing)
+            run = place({"liga": tuple(sorted(spans))})
     if not run.fits((w * margin, h * margin, w * (1 - margin), h * (1 - margin))):
         raise ValueError("Display ink leaves the safe area. Rephrase or stage two successive reads.")
     return run

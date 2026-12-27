@@ -360,9 +360,16 @@ def exercise(root, font):
     assert [p.start for p in parts] == [0, 2, 6]
     assert [c.text for c in timed.clusters if c.start >= 6] == [
         c.text for c in original.clusters if c.start >= 6]
+    # Splitting the first ff can form a new ffl over the second break.
+    timed = kt.title(font, "Sauerstoffflasche", breaks=[9, 10])
+    parts = kt.Phrase(timed, ["Sauerstof", "f", "flasche"]).parts
+    assert [p.start for p in parts] == [0, 9, 10]
+    assert [c.text for c in timed.clusters if c.start >= 10] == [
+        c.text for c in kt.title(font, "flasche").clusters]
     # The space and combining acute form one visible cluster, if --font covers it.
     if sk.Typeface.MakeFromData(sk.Data.MakeWithCopy(font.read_bytes())).unicharToGlyph(0x301):
         marked = kt.title(font, "A \u0301B")
+        assert kt.title(font, marked.text, breaks=[2]).path == marked.path
         assert kt.Phrase(marked, [marked.text]).parts[0].path == marked.path
         try:
             kt.Phrase(marked)
