@@ -21,6 +21,42 @@ def layouts(page):
         assert overflow == 0, (page.title(), w, overflow)
 
 
+def previous_phrase(page, assets):
+    """Step through close starts without losing the restart gesture."""
+    import json
+    import subprocess
+    import sys
+
+    work = assets.parent.parent / "navigation"
+    work.mkdir()
+    beats = [
+        dict(frame=f, readable=a, read_until=90, line=text, kind="product", label="Demo")
+        for f, a, text in [(0, 4, "开场"), (20, 29, "剪辑"), (30, 30, "AI"), (31, 31, "成片")]
+    ]
+    (work / "edit.json").write_text(json.dumps(beats), encoding="utf-8")
+    subprocess.run(
+        [sys.executable, "-B", assets.parent / "scripts" / "review.py", "--plan", "edit.json",
+         "--fps", "60", "--seconds", "2", "--html", "--out", "proof"],
+        cwd=work, check=True, stdout=subprocess.DEVNULL,
+    )
+    page.goto((work / "proof" / "index.html").as_uri())
+    find = page.locator
+    find("#lines button").last.click()
+    find("#loop").click()
+    for frame in (30, 29, 4, 31):
+        find("#previous").click()
+        actual = int(find("#scrub").input_value())
+        assert actual == frame, (frame, actual)
+    assert find("#loop").get_attribute("aria-pressed") == "true"
+    find("#loop").click()
+    # Four frames into the phrase, Previous should restart it.
+    for _ in range(4):
+        page.keyboard.press("ArrowRight")
+    assert find("#scrub").input_value() == "35"
+    find("#previous").click()
+    assert find("#scrub").input_value() == "31"
+
+
 def studies(page, assets):
     page.goto((assets / "studies.html").as_uri() + "#stagger")
     read = page.evaluate
@@ -330,6 +366,8 @@ def main():
                 lambda m: failures.append(m.text) if m.type == "error" else None,
             )
             page = context.new_page()
+            previous_phrase(page, assets)
+            assert not failures, failures
             studies(page, assets)
             assert not failures, failures
             phrasing(page, assets, example_font(args.font))

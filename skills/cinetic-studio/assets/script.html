@@ -224,7 +224,13 @@ function phrase(i){
  const j=(i+lines.length)%lines.length;
  jump(lines[j].first,j)
 }
-$('previous').onclick=()=>{let idx=-1;for(let i=0;i<lines.length;i++)if(lines[i].first<pos-.05*fps)idx=i;phrase(idx)};
+$('previous').onclick=()=>{
+ let idx=-1;
+ for(let i=0;i<lines.length&&lines[i].first<=pos;i++)idx=i;
+ // Near an onset, step back one phrase even if several started within 50 ms.
+ if(idx>=0&&pos-lines[idx].first<=.05*fps)idx--;
+ phrase(idx)
+};
 $('next').onclick=()=>{const idx=lines.findIndex(x=>x.first>pos);phrase(idx<0?0:idx)};
 $('loop').onclick=()=>{
  if(!lines.length)return;
