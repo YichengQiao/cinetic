@@ -449,15 +449,17 @@ function recipe(){
   const color=str=>'0xff'+str.slice(1)
   const arg=JSON.stringify(groups).replaceAll('","','", "')
   const list='['+starts.join(', ')+']'
+  const joined=!separator()&&groups.length>1
   const l=$('tint').checked?', '+(v.soft?'start_color':'accent')+'='+color(tint):''
   const trans=v.soft
     ? 'phrase.read(f, starts, half='+px('decay')+', offset=(0, '+px('drop')+'),\n                            balance='+(v.center?'True':'False')+', lead='+v.lead+(v.center?', move='+v.move:'')+')'
     : 'phrase.at(f, starts, duration='+px('length')+', lead='+v.lead+', move='+v.move+')'
   const lift=v.soft?'':', lift=height + '+px('drop')+', mask=True'
-  return ['import kinetic as kt','','# Set font to your own regular or medium sans file. A 1920 × 1080 stage.',
+  return ['import kinetic as kt',...(joined?['from itertools import accumulate']:[]),'','# Set font to your own regular or medium sans file. A 1920 × 1080 stage.',
     ...(recording?['# First frame in the local recording at 60 fps: '+onset+'.']:[]),
     'groups = '+arg,'starts = '+list,
-    'title = kt.title(font, '+JSON.stringify(separator())+'.join(groups), size='+px('size')+', tracking='+tracking+')',
+    ...(joined?['breaks = list(accumulate(map(len, groups[:-1])))']:[]),
+    'title = kt.title(font, '+JSON.stringify(separator())+'.join(groups), size='+px('size')+', tracking='+tracking+(joined?', breaks=breaks':'')+')',
     'phrase = kt.Phrase(title, groups)',
     ...(v.soft?[]:['height = title.ink[3] - title.ink[1] + 2']),'','',
     'def words(canvas, f):','    # Draw on your artwork. Preview background '+color(paper)+'.',

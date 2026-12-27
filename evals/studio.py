@@ -353,6 +353,13 @@ def exercise(root, font):
     assert [p.start for p in pieces.parts] == [0, 4, 8]
     assert [p.text for p in pieces.parts] == ["ONE,", "TWO,", "ONE"]
     assert len(kt.Phrase(joined).parts) == 1  # Auto grouping is still word-based.
+    # Some faces form ffi across the first cut. Keep any later ffl intact.
+    original = kt.title(font, "Officeoffline")
+    timed = kt.title(font, original.text, breaks=[2, 6])
+    parts = kt.Phrase(timed, ["Of", "fice", "offline"]).parts
+    assert [p.start for p in parts] == [0, 2, 6]
+    assert [c.text for c in timed.clusters if c.start >= 6] == [
+        c.text for c in original.clusters if c.start >= 6]
     # The space and combining acute form one visible cluster, if --font covers it.
     if sk.Typeface.MakeFromData(sk.Data.MakeWithCopy(font.read_bytes())).unicharToGlyph(0x301):
         marked = kt.title(font, "A \u0301B")

@@ -110,6 +110,11 @@ def phrasing(page, assets, font):
     assert read("Math.abs(parts[1].x - parts[0].x - c.measureText(groups[0]).width)") < 0.01
     assert '"".join(groups)' in find("#code").text_content()
 
+    line.fill("off|line|模式")
+    sample = find("#code").text_content()
+    assert "breaks=breaks" in sample
+    compile(sample, "words.py", "exec")
+
     # Mixed copy can have an explicit gap at just one break.
     find("#start1").press("ArrowRight")
     line.fill("用|AI |Studio")
@@ -123,6 +128,7 @@ def phrasing(page, assets, font):
     line.fill("用|AI |Studio")
     find("#spaces").check()
     assert read("line.text") == "用 AI Studio" and read("starts") == [4, 24, 41]
+    assert "breaks=" not in find("#code").text_content()
     find("#start1").press("ArrowLeft")
     find("#spaces").uncheck()
 

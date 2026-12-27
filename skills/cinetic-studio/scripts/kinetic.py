@@ -27,19 +27,33 @@ def _ease(x):
 
 
 def title(file, text, *, size=88, frame=(1920, 1080), center=(0.5, 0.5), margin=0.09,
-          tracking=0.0, axes=None):
+          tracking=0.0, axes=None, breaks=()):
     """Shape and optically center one editorial line. Never shrink it silently.
 
     Size is in em pixels at a short edge of 1080. The center and margin are
     fractions of each dimension. For a live control use lettering.shape instead.
+    Pass group breaks as Python string offsets to prevent standard ligatures
+    across those cuts. Required shaping clusters must still stay together.
     """
     w, h = frame
     x, y = center
     _check(w, h, x, y, margin, size, tracking)
     if min(w, h, size) <= 0 or not 0 <= margin < 0.5 or not (0 <= x <= 1 and 0 <= y <= 1):
         raise ValueError("Check size, center, frame and safe margins.")
-    line = lt.shape(file, text, tracking=tracking, axes=lt.check_face(file, axes))
-    run = line.place(size * min(w, h) / 1080, w * x, h * y, align=0.5, center_ink=True)
+    face = lt.check_face(file, axes)
+
+    def place(features=None):
+        line = lt.shape(file, text, tracking=tracking, axes=face, features=features)
+        return line.place(size * min(w, h) / 1080, w * x, h * y, align=0.5, center_ink=True)
+
+    run = place()
+    cuts = tuple(map(operator.index, breaks))
+    if cuts:
+        # For Of|fice, release the first f but let the next group keep its fi.
+        spans = tuple((c.start, cut, 0) for c in run.clusters for cut in cuts
+                      if c.start < cut < c.start + len(c.text))
+        if spans:
+            run = place({"liga": spans})
     if not run.fits((w * margin, h * margin, w * (1 - margin), h * (1 - margin))):
         raise ValueError("Display ink leaves the safe area. Rephrase or stage two successive reads.")
     return run
