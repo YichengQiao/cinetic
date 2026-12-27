@@ -154,6 +154,17 @@ def phrasing(page, assets, font):
         line.fill(broken)
         assert "character" in find("#warning").text_content()
         assert all(find(key).is_disabled() for key in ("#copy", "#html", "#save"))
+    # Phrase skips leading whitespace before matching the group's ink.
+    # A mark attached to a typed or automatic space straddles that boundary.
+    for auto, broken in ((False, "か| \u3099く|せい"), (False, "用|\u00a0\u0301A|剪輯"),
+                         (True, "Cafe|\u0301剪|輯")):
+        find("#spaces").set_checked(auto)
+        line.fill(broken)
+        assert "character" in find("#warning").text_content()
+        assert all(find(key).is_disabled() for key in ("#copy", "#html", "#save"))
+        line.fill("用| Cafe\u0301|剪輯")
+        assert read("valid") and find("#html").is_enabled()
+    find("#spaces").uncheck()
     line.fill("Cafe\u0301|剪|輯")
     assert read("line.text") == "Cafe\u0301剪輯" and read("starts") == [4, 23, 41]
     assert find("#copy").is_enabled() and find("#html").is_enabled()

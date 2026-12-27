@@ -478,16 +478,19 @@ function typeset(){
   let prefix=''
   const gap=separator(),text=groups.join(gap)
   // Segment the complete line. Each group is drawn into a separate mask.
-  const chars=!gap&&segmenter?.segment(text)
+  const chars=segmenter?.segment(text)
+  const inside=i=>chars.containing(i).index!==i
   const metrics=c.measureText(text)
   const left=-metrics.actualBoundingBoxLeft, right=metrics.actualBoundingBoxRight
   const x=(W-left-right)/2,y=(H+metrics.actualBoundingBoxAscent-metrics.actualBoundingBoxDescent)/2
   line={text,x,y,w:right-left,height:metrics.actualBoundingBoxAscent+metrics.actualBoundingBoxDescent+2}
   let l=Infinity,r=-Infinity
   parts=groups.map(word=>{
-    if(!gap&&prefix){
-      const split=chars?chars.containing(prefix.length).index!==prefix.length:/^\p{M}/u.test(word)
-      if(split)line.splitCharacter=true
+    if(prefix){
+      // The mask starts at the bar, but Phrase skips leading whitespace.
+      const content=word.trimStart()
+      const offset=prefix.length+word.length-content.length
+      if(chars?inside(prefix.length)||inside(offset):/^\p{M}/u.test(content))line.splitCharacter=true
     }
     const m=c.measureText(word)
     // Keep the kerning of pairs such as T|a when the break adds no space.
