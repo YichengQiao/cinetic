@@ -748,7 +748,7 @@ function adjust(){
   })
   const error=$('warning')
   const problem=!groups.length?'Use one to eight groups with words on both sides of each break.'
-    :/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(line.text)?'Remove control characters from the line.'
+    :/[\u0000-\u001f\u007f\u0085\u2028-\u202e\u2066-\u2069]/u.test(line.text)?'Remove control characters from the line.'
     :line.splitCharacter?'Move the break after the whole character, including its marks.'
     :parts.some(p=>!(p.end>p.start&&p.bottom>p.top))?'Each group needs visible ink.'
     :line.w>.82*W?'The ink crosses the title margin. Shorten the line or change the size.'

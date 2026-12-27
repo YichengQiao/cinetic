@@ -132,6 +132,14 @@ def phrasing(page, assets, font):
     assert '"AI "' in find("#code").text_content()
     line.fill("用|AI|\u200aStudio")
     assert read("line.text") == "用AI\u200aStudio"
+    # A pasted line separator can survive in a single-line input, but the
+    # exported Python recipe requires one line of text.
+    for br in ("\u0085", "\u2028", "\u2029"):
+        line.fill(f"用|AI{br}|Studio")
+        assert "control characters" in find("#warning").text_content()
+        assert all(find(key).is_disabled() for key in ("#copy", "#html", "#save"))
+    line.fill("用|AI\u00a0|Studio")
+    assert read("valid && line.text") == "用AI\u00a0Studio"
     line.fill("用|  |Studio")
     assert find("#html").is_disabled() and find("#copy").is_disabled()
     line.fill("用|AI |Studio")
