@@ -137,6 +137,15 @@ def phrasing(page, assets, font):
             == "</script> Hot & cold."
         )
         assert take.evaluate("take.starts") == read("starts")
+        # The first shutter sample precedes the integer frame. The new
+        # group must already be present, with motion still sampled at f.
+        assert take.evaluate("""()=>{
+            const n=take.starts[0], f=n-.1
+            const shot=(time,index)=>{cinetic.draw(time,index);return cinetic.canvas.toDataURL()}
+            const blank=shot(0,0)
+            return take.soft && shot(f,n-1)===blank && shot(f,n)!==blank
+                && shot(n+.8,n+1)!==shot(n+1.2,n+1)
+        }""")
         # Character shapes need to remain fixed on a hold even after a jump.
         assert take.evaluate("""()=>{
             const shot=f=>{cinetic.draw(f);return cinetic.canvas.toDataURL()}

@@ -489,7 +489,7 @@ function typeset(){
 }
 // This function is shared with the exported film. Paint with a local
 // origin or translate the context first. Its distances are 1080p pixels.
-function animateInk(d,f){
+function animateInk(d,f,index=f){
   const {parts,starts,soft,center,lead,settle,move,decay,drop,height}=d
   const clamp=(v,l,h)=>Math.max(l,Math.min(h,v))
   const ease=t=>{
@@ -505,7 +505,9 @@ function animateInk(d,f){
   }
   return parts.map((p,i)=>{
     const age=f-starts[i],u=rem(age)
-    return {...p,visible:age>=0&&(soft||u<1),u,dx,dy:u*(drop+(soft?0:height))}
+    // Keep a cut-on group visible throughout its first shutter exposure.
+    const visible=soft?index>=starts[i]:u<1
+    return {...p,visible,u,dx,dy:u*(drop+(soft?0:height))}
   })
 }
 
@@ -523,8 +525,8 @@ function inkColor(ctx,p,d){
   return grad
 }
 
-function paintWords(ctx,f,d,k,drawGroup){
-  for(const p of animateInk(d,f)){
+function paintWords(ctx,f,d,k,drawGroup,index){
+  for(const p of animateInk(d,f,index)){
     if(!p.visible)break
     ctx.save()
     ctx.translate(p.dx,0)
@@ -584,14 +586,14 @@ function phraseFilm(take){
     mask.restore()
     c.drawImage(mask.canvas,p.left,p.up+p.dy)
   }
-  function words(c,f){
+  function words(c,f,index){
     const m=c.getTransform()
-    paintWords(c,f,take,Math.hypot(m.a,m.b),stampInk)
+    paintWords(c,f,take,Math.hypot(m.a,m.b),stampInk,index)
   }
-  function draw(f){
+  function draw(f,index){
     ctx.fillStyle=take.paper
     ctx.fillRect(0,0,1920,1080)
-    words(ctx,f)
+    words(ctx,f,index)
   }
   window.cinetic={canvas,fps:60,frames:150,ready,draw,words}
   canvas.setAttribute('aria-label',take.parts.map(p=>p.word).join(' '))
