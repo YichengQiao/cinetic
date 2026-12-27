@@ -43,9 +43,13 @@ class ScriptReadingPaceTests(unittest.TestCase):
         self.assertNotIn("pace_note", self.check("One two", 180)["script"]["lines"][0])
 
     def test_single_character_caption_is_not_flagged(self):
-        report = self.check("你")
-        self.assertEqual(report["questions"], [[0, "Does the final frame identify the product?"]])
-        self.assertNotIn("pace_note", report["script"]["lines"][0])
+        for line in ("你", "が", "か\u3099", "한", "\u1112\u1161\u11ab", "é", "e\u0301"):
+            with self.subTest(line=line):
+                report = self.check(line)
+                self.assertEqual(report["questions"], [[0, "Does the final frame identify the product?"]])
+                row = report["script"]["lines"][0]
+                self.assertEqual(row["line"], line)
+                self.assertNotIn("pace_note", row)
 
 
 if __name__ == "__main__":

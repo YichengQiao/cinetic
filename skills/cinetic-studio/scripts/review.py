@@ -7,6 +7,7 @@ import re
 import statistics
 import subprocess
 import sys
+import unicodedata
 from fractions import Fraction
 from pathlib import Path
 
@@ -445,7 +446,7 @@ def script_windows(beats, n, fps, questions):
         rows.append(row)
         if words > 1 and (z - a) * 4.5 < fps * words:
             row["pace_note"] = "Try this phrase on mute. Are any of its words already familiar?"
-        elif words == 1 and len(line) > 1:
+        elif words == 1 and len(unicodedata.normalize("NFC", line)) > 1:
             row["pace_note"] = (
                 "The whitespace-based reading-pace check did not assess this unspaced caption. "
                 "Review its actual visible interval."

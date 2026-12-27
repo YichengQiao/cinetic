@@ -32,6 +32,7 @@ aside{border-left:1px solid var(--stroke);background:#191a1d;min-width:0}
 #list{max-height:calc(100svh - 206px);overflow-y:auto;scrollbar-width:thin}
 #list button{display:grid;align-items:baseline;grid-template-columns:58px 1fr;width:100%;text-align:left;padding:11px 18px;gap:3px 4px;border-radius:0;border-bottom:1px solid #2b2c31;font-weight:500;line-height:1.35}
 #list button[aria-current=true]{background:#352c1f}#list time{color:var(--key);white-space:nowrap}
+#list .pace{color:var(--key)}
 #list small{grid-column:2;font-weight:400;color:var(--hint)}#list span{overflow-wrap:anywhere}
 #asideNote,#stats,#legend{color:var(--hint);line-height:1.5}#asideNote{margin:0;padding:14px 18px;font-size:12px}
 #stats{margin-left:auto}footer{margin-top:7px;font-size:12px;flex-wrap:wrap}#legend b{font-weight:500;color:var(--key)}#legend b+b{color:var(--mint)}
@@ -325,6 +326,12 @@ function show(which){
    for(const [tag,text] of [['time',fmt(f)],['span',name],['small',detail]]){let el=document.createElement(tag);el.textContent=text;btn.appendChild(el)}
    btn.onclick=()=>{for(const b of q("list").children)b.removeAttribute("aria-current");btn.setAttribute("aria-current","true");if(isRead())selected=i;jump(f,true,true);if(isRead())paint()};
    q("list").appendChild(btn);
+   if(which==='script'&&scriptData.lines[i].pace_note){
+     const line=scriptData.lines[i],note=document.createElement('small');
+     note.className='pace';note.textContent=line.words===1?'Pace not assessed · Check timing':'Review reading pace';
+     note.title=line.pace_note;btn.appendChild(note);
+     btn.setAttribute('aria-description',line.pace_note);
+   }
  }
  q("list").scrollTop=0;
  q("asideNote").textContent=which==="script"?scriptNote:which==="edit"?editNote:which==="reads"?"Select an authored reading interval. Loop plays the whole interval, even across a change of action. Check the first and last clear frames.":which==="events"?"Review prompts only. An intentional cut or a long read can be correct. The PNG strips show exact decoded frames.": "Mix peaks include music. A take time, when available, compares the edited effect with the final mix. Positive means later. Listen to confirm.";
