@@ -1,12 +1,11 @@
 name: Studio native outline comparison
 on:
-  push:
-    branches: [test/macos-studio-outlines]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   outlines:
-    if: github.repository == 'YichengQiao/cinetic'
+    if: github.repository == 'YichengQiao/cinetic' && github.ref == 'refs/heads/test/macos-studio-outlines'
     runs-on: macos-15
     timeout-minutes: 10
     steps:
