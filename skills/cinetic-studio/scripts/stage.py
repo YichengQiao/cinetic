@@ -463,7 +463,7 @@ def render(
         return _parts(
             scene, out, start, stop, settings, samples, check, Path(cache), inputs, revision, chunk
         )
-    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+    with tempfile.TemporaryDirectory(dir=_work_root(out.parent)) as tmp:
         tmpfile = Path(tmp) / "picture.mp4"
         p = sp.Popen(
             [
@@ -540,6 +540,16 @@ def _digest(path):
     return h.hexdigest()
 
 
+def _work_root(path):
+    # A short output name can fit on Windows while the generated manifest,
+    # temporary picture or cache digest beside it exceeds the normal path limit.
+    if os.name == "nt":
+        root = os.path.abspath(path)
+        if not root.startswith("\\\\"):
+            return Path("\\\\?\\" + root)
+    return path
+
+
 def _concat_root(root):
     # Keep the Windows extended prefix on generated files, but spare the four
     # characters in CreateProcess's working directory on local drives.
@@ -562,10 +572,8 @@ def _parts(scene, out, start, stop, settings, samples, check, cache, inputs, rev
     def stamps():
         return tuple((s.st_size, s.st_mtime_ns) for s in map(Path.stat, paths))
 
+    cache = _work_root(cache)
     if os.name == "nt":
-        # The digest directory and the part names add over 100 characters.
-        root = os.path.abspath(cache)
-        cache = Path(root if root.startswith("\\\\") else "\\\\?\\" + root)
         # CreateProcess needs room for the trailing backslash and NUL in MAX_PATH.
         cwd = _concat_root(cache)
         if len(str(cwd).encode("utf-16-le")) // 2 + 2 > 260:
@@ -709,7 +717,7 @@ def stitch(shots, filename, *, fps=60):
         raise OSError("Allow space to stage the selected shots and their assembly.")
     # Copy to a private, flat directory. The concat list needs only generated
     # ASCII names. Validate the very files that will be joined.
-    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+    with tempfile.TemporaryDirectory(dir=_work_root(out.parent)) as tmp:
         folder = Path(tmp)
         spec, parts = None, []
         for n, (src, count) in enumerate(chosen):
@@ -739,7 +747,7 @@ def _assemble(parts, folder, out, fps, total):
     order = folder / (uuid.uuid4().hex + ".ffconcat")
     if shutil.disk_usage(out.parent).free < sum(p.stat().st_size for p, _ in parts) + 10_000_000:
         raise OSError("Insufficient space to assemble the picture. The parts are still saved.")
-    with tempfile.TemporaryDirectory(dir=out.parent) as temp:
+    with tempfile.TemporaryDirectory(dir=_work_root(out.parent)) as temp:
         movie = Path(temp) / "picture.mp4"
         with order.open("x", encoding="ascii", newline="\n") as f:
             for path, count in parts:
@@ -1365,7 +1373,7 @@ def finish(
             )
         )
     )
-    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+    with tempfile.TemporaryDirectory(dir=_work_root(output.parent)) as tmp:
         pending = Path(tmp) / output.name
         # A codec or resampler can add a peak above the PCM ceiling. Never
         # transcode the previous AAC. Keep retries local until a pass is good.

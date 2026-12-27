@@ -54,3 +54,25 @@ class CachePaths(unittest.TestCase):
                     stage.render(scene, root / "too-deep.mp4", **options)
                 self.assertEqual(calls, [])
                 self.assertFalse((root / "too-deep.mp4").exists())
+
+    def test_deep_output_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "剪辑 #1 🎬"
+            # The final names fit in MAX_PATH, but generated staging files do not.
+            padding = 240 - len(str(folder).encode("utf-16-le")) // 2
+            folder = folder.with_name(folder.name + "a" * padding)
+            direct = folder / "direct.mp4"
+            cached = folder / "cached.mp4"
+            joined = folder / "joined.mp4"
+            final = folder / "final.mp4"
+
+            def scene(t, frame):
+                return np.full((96, 54, 3), 8 * frame, np.uint8)
+
+            options = dict(seconds=1, width=54, height=96, fps=30, threads=1)
+            stage.render(scene, direct, **options)
+            stage.render(scene, cached, cache=Path(tmp) / "cache", inputs=[__file__], chunk=15, **options)
+            self.assertEqual(stage.stitch([(0, 30, cached)], joined, fps=30), 30)
+            tone = np.sin(2 * np.pi * 997 * np.arange(stage.RATE) / stage.RATE)
+            stage.finish(joined, final, 1, 30, np.column_stack((tone, tone)))
+            self.assertEqual(set(folder.iterdir()), {direct, cached, joined, final})
