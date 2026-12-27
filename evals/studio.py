@@ -778,6 +778,52 @@ def exercise(root, font):
     )
     report = json.loads((root / "test.review" / "report.json").read_text(encoding="utf-8"))
     assert report["frames"] == 120 and not report["errors"]
+    # The first three flashes cover 4x4 proxy pixels. Forcing 4:5 onto a 9:16
+    # grid loses the thin flash that was visible before the portrait fix.
+    for w, h, x, y, fw, fh in (
+        (192, 108, 96, 20, 8, 8), (108, 192, 20, 96, 8, 8),
+        (144, 144, 24, 96, 8, 8), (144, 180, 24, 50, 6, 15),
+    ):
+        def flash(t, frame):
+            rgb = np.full((h, w, 3), 32, np.uint8)
+            if frame == 2:
+                rgb[y : y + fh, x : x + fw] = 224
+            return rgb
+
+        clip = root / f"flash-{w}x{h}.mp4"
+        st.render(flash, clip, .2, w, h, 25)
+        clips = [clip]
+        if (w, h) == (108, 192):
+            # Still 9:16 on screen, even though the coded frame is wider than tall.
+            clips.append(root / "flash-anamorphic.mp4")
+            subprocess.run([
+                "ffmpeg", "-nostdin", "-v", "error", "-i", str(clip),
+                "-vf", "scale=216:192,setsar=1/2", "-c:v", "libx264", str(clips[-1]),
+            ], check=True)
+        expected = [round((x + fw / 2) / w, 3), round((y + fh / 2) / h, 3)]
+        for movie_path in clips:
+            cli("review.py", movie_path, "--silent", "--width", "64")
+            proof = json.loads((movie_path.with_suffix(".review") / "report.json").read_bytes())
+            assert proof["inspect"]["local_flashes_xy"] == {"2": expected}, movie_path
+
+    # Thin rectangles must survive a quarter turn. Smaller patches and held changes stay quiet.
+    assert review.proxy_size({"width": 1080, "height": 1350}) == (72, 72)
+    assert review.proxy_size({"width": 288, "height": 144, "display_aspect_ratio": "1:1"}) == (72, 72)
+    # These two display matrices are reported as 89 and 90 degrees by
+    # ffprobe, but only the first is transposed by FFmpeg's autorotation.
+    for angle, a, b, grid in ((89, 571, -65533, (54, 96)), (90, -1143, -65526, (96, 54))):
+        matrix = f"\n00000000: {a} {b} 0\n00000001: {-b} {a} 0\n00000002: 0 0 1073741824\n"
+        side = {"rotation": angle, "displaymatrix": matrix}
+        assert review.proxy_size({"width": 192, "height": 108, "side_data_list": [side]}) == grid
+    blank = bytes(72 * 72)
+    for w, h in ((3, 6), (6, 3), (3, 5), (5, 3)):
+        flash_mask = np.zeros((72, 72), np.uint8)
+        flash_mask[:h, :w] = 224
+        mid = flash_mask.tobytes()
+        expected = [round(w / 144, 3), round(h / 144, 3)] if w * h >= 16 else None
+        assert review.local_flash(blank, mid, blank, 72, 72) == expected
+        assert review.local_flash(blank, mid, mid, 72, 72) is None
+
     # A correct VUI can mask a conflicting MP4 nclx in ffprobe's merged stream.
     tags = json.loads(cli("review.py", movie, "--color-only"))
     assert not tags["errors"] and tags["stream"]["color_space"] == "bt709"
