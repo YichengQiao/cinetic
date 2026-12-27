@@ -17,6 +17,11 @@ from pathlib import Path
 
 import numpy as np
 
+if __package__:
+    from .review import quarter_turn
+else:
+    from review import quarter_turn
+
 
 def metadata(path, *, start=False):
     raw = sp.check_output(
@@ -27,7 +32,7 @@ def metadata(path, *, start=False):
             "-select_streams",
             "v:0",
             "-show_entries",
-            "packet=pts,duration,flags:stream=width,height,time_base:stream_side_data=rotation",
+            "packet=pts,duration,flags:stream=width,height,time_base:stream_side_data=rotation,displaymatrix",
             "-of",
             "json",
             str(path),
@@ -38,7 +43,7 @@ def metadata(path, *, start=False):
         raise ValueError("Provide a local movie with a readable picture track.")
     st = m["streams"][0]
     w, h = int(st["width"]), int(st["height"])
-    if any(int(r.get("rotation", 0)) % 180 for r in st.get("side_data_list", [])):
+    if any(quarter_turn(side) for side in st.get("side_data_list", [])):
         w, h = h, w
     # A stream-copy trim can retain an earlier keyframe and its dependencies.
     # FFmpeg decodes that preroll but never presents packets flagged discard.

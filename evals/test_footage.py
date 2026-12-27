@@ -88,6 +88,24 @@ class ClipTests(unittest.TestCase):
         self.assertAlmostEqual(total, 0.15, places=13)
         np.testing.assert_allclose(seconds, np.arange(9) / 60, atol=1e-14, rtol=0)
 
+    def test_rotation_uses_the_decoded_frame_size(self):
+        # 89.5 and 91 degrees can appear as 89 and 90 in ffprobe's integer
+        # field. FFmpeg transposes only the former and rotates the latter in place.
+        for angle, a, b, size in (
+            (45, 46340, -46340, (192, 108)),
+            (89, 571, -65533, (108, 192)),
+            (90, -1143, -65526, (192, 108)),
+        ):
+            matrix = f"00000000: {a} {b} 0\n00000001: {-b} {a} 0\n00000002: 0 0 1073741824\n"
+            side = {"rotation": angle, "displaymatrix": matrix}
+            stream = {"width": 192, "height": 108, "time_base": "1/25", "side_data_list": [side]}
+            raw = {"streams": [stream], "packets": [{"pts": 0}, {"pts": 1}]}
+            with self.subTest(angle=angle), patch.object(
+                study.sp, "check_output", return_value=json.dumps(raw).encode()
+            ) as probe:
+                self.assertEqual(study.metadata("turn.mp4")[0], size)
+                self.assertIn("displaymatrix", " ".join(probe.call_args.args[0]))
+
     def test_working_file_limit_precedes_decode(self):
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / "large.mp4"
