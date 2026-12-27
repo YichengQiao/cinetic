@@ -39,3 +39,37 @@ class JoinSheetTests(unittest.TestCase):
                 bars = image[96::144, 60::120].reshape(30, 8)
                 numbers = (bars > 128) @ (1 << np.arange(8))
                 self.assertEqual(numbers.tolist(), list(range(start - 2, start + 28)))
+
+    def test_sparse_selection_after_frame_rotation(self):
+        # H.264 display orientation on the first picture can restart FFmpeg's
+        # select counter. Distinguish the frames by their centre brightness.
+        levels = 30 + 12 * np.arange(16, dtype=np.uint8)
+        pixels = np.broadcast_to(levels[:, None, None], (16, 90, 160))
+        with tempfile.TemporaryDirectory() as folder:
+            movie = Path(folder) / "turned.mp4"
+            subprocess.run([
+                "ffmpeg", "-v", "error", "-f", "rawvideo", "-pix_fmt", "gray",
+                "-s", "160x90", "-r", "8", "-i", "-", "-pix_fmt", "yuv420p",
+                "-c:v", "libx264", "-threads", "1", "-crf", "10", "-g", "8",
+                "-bsf:v", "h264_metadata=display_orientation=insert:rotate=90",
+                "-output_ts_offset", "2", movie,
+            ], input=pixels.tobytes(), check=True)
+            # The raw stream has no packet timestamps. The decoder still gives each frame a time.
+            raw = movie.with_suffix(".h264")
+            subprocess.run([
+                "ffmpeg", "-v", "error", "-i", movie, "-c", "copy",
+                "-bsf:v", "h264_mp4toannexb", raw,
+            ], check=True)
+            for source in (movie, raw):
+                with self.subTest(source=source.name):
+                    out = Path(folder) / source.suffix[1:]
+                    subprocess.run([
+                        "node", FRAMES, "joins", "--file", source, "--at", "4,11",
+                        "--pad", "1", "--out", out,
+                    ], cwd=folder, check=True, stdout=subprocess.DEVNULL)
+                    for start in (4, 11):
+                        png = out / f"turned-final-join-{start}.png"
+                        image = cv2.imdecode(np.frombuffer(png.read_bytes(), np.uint8), 0)
+                        h, w = image.shape
+                        centres = image[h // 2, w // 6::w // 3]
+                        np.testing.assert_allclose(centres, levels[start - 1:start + 2], atol=4)
