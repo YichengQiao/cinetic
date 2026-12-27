@@ -725,17 +725,20 @@ const joinCellWidth = (aspect, full) => (aspect >= 1 ? 960 : 540) * (full ? 2 : 
  * laid out as the Joins composition does: a band naming the join, the frame number on each cell, the move outlined.
  */
 function joinsFromFile(file, rows, plan, cols, full, dir, base) {
-  const pr = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-count_packets', '-show_entries', 'stream=width,height,display_aspect_ratio,avg_frame_rate,r_frame_rate,nb_read_packets:stream_side_data=rotation', '-of', 'json', file], { encoding: 'utf8' });
+  const pr = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-count_packets', '-show_entries', 'stream=width,height,avg_frame_rate,r_frame_rate,nb_read_packets', '-of', 'json', file], { encoding: 'utf8' });
   const st = pr.status === 0 ? JSON.parse(pr.stdout).streams?.[0] : null;
   if (!st?.width) { console.error(`joins: cannot read a video stream from ${file}`); process.exit(1); }
   const rate = (v) => { const [a, b = 1] = String(v).split('/').map(Number); return a / b; };
   const fps = rate(st.avg_frame_rate) || rate(st.r_frame_rate) || 30;
   const total = Number(st.nb_read_packets) || Infinity;
-  // ffprobe includes pixel aspect in the display ratio. FFmpeg then rotates before scaling.
-  const [a, b] = (st.display_aspect_ratio || '').split(':').map(Number);
-  const ratio = a > 0 && b > 0 ? a / b : st.width / st.height;
-  const turned = st.side_data_list?.some(({ rotation }) => Math.abs(rotation) % 180 === 90);
-  const aspect = turned ? 1 / ratio : ratio;
+  // FFmpeg applies rotation before scaling. It may be signalled on the first H.264 frame
+  // rather than on the track. Ask for the decoded dimensions and pixel aspect without copying pixels.
+  const first = spawnSync('ffmpeg', ['-v', 'error', '-i', file, '-an', '-sn', '-frames:v', '1',
+    '-c:v', 'wrapped_avframe', '-f', 'framecrc', '-'], { encoding: 'utf8' });
+  const dims = first.stdout?.match(/#dimensions 0: (\d+)x(\d+)/);
+  if (first.status !== 0 || !dims) throw new Error('joins: cannot read the decoded frame size for ' + file);
+  const sar = first.stdout.match(/#sar 0: ([1-9]\d*\/[1-9]\d*)/);
+  const aspect = (Number(dims[1]) / Number(dims[2])) * (sar ? rate(sar[1]) : 1);
   const cw = joinCellWidth(aspect, full);
   const ch = Math.max(2, Math.round(cw / aspect / 2) * 2);
   const clampF = (f) => Math.max(0, Math.min(total - 1, f));

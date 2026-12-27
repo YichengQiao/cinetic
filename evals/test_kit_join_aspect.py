@@ -31,7 +31,15 @@ class JoinAspectTests(unittest.TestCase):
                 "-i", wide, "-c", "copy", *([] if modern else ["-metadata:s:v:0", "rotate=90"]), tall,
             ], check=True)
 
-            for movie, width, height, band in [(wide, 960, 540, 48), (tall, 540, 960, 32)]:
+            # A camera can store the turn in the H.264 frames instead of the MP4 track.
+            frame_turn = Path(folder) / "frame-turn.mp4"
+            subprocess.run([
+                "ffmpeg", "-v", "error", "-i", wide, "-c", "copy",
+                "-bsf:v", "h264_metadata=display_orientation=insert:rotate=90", frame_turn,
+            ], check=True)
+
+            for movie, width, height, band in [(wide, 960, 540, 48), (tall, 540, 960, 32),
+                                               (frame_turn, 540, 960, 32)]:
                 with self.subTest(movie=movie.name):
                     subprocess.run([
                         "node", FRAMES, "joins", "--file", movie, "--at", "1", "--pad", "1",
