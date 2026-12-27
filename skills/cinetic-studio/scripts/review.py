@@ -214,7 +214,16 @@ def auto_targets(explicit, radius, flashes, jumps, events, irregular, alternatin
 def picture_sheets(src, out, n, ratio, targets, width, radius, *, native=None, edit=None):
     """Select all interesting frames in one decoding pass and tile without image dependencies."""
     plan = _sheet_plan(n, ratio, targets, width, radius, native=native, edit=edit)
+    _check_outputs(out, (src,), _sheet_names(plan))
     return _render_sheets(src, out, plan)
+
+
+def _sheet_names(plan):
+    sheets, *_ = plan
+    for sheet in sheets:
+        yield sheet["file"]
+        if "scan" in sheet:
+            yield sheet["scan"]
 
 
 def _sheet_plan(n, ratio, targets, width, radius, *, native=None, edit=None):
@@ -808,6 +817,7 @@ def player(src, out, report, change, peaks):
     import os
     from urllib.parse import quote
 
+    _check_outputs(out, (src,), ("index.html",))
     template = Path(__file__).resolve().parents[1] / "assets" / "review.html"
     try:
         path = quote(Path(os.path.relpath(src.resolve(), out.resolve())).as_posix(), safe="/")
@@ -1026,11 +1036,8 @@ def inspect(src, out, args):
     names = ["delta.csv", "report.json"]
     if args.html:
         names.append("index.html")
-    for sheets, *_ in plans:
-        for sheet in sheets:
-            names.append(sheet["file"])
-            if "scan" in sheet:
-                names.append(sheet["scan"])
+    for plan in plans:
+        names.extend(_sheet_names(plan))
     # On POSIX, scratch/../proof hides existing files until mkdir creates scratch.
     out.mkdir(parents=True, exist_ok=True)
     _check_outputs(out, (src, args.cues, getattr(args, "edit", None)), names)

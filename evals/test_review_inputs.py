@@ -8,6 +8,9 @@ import tempfile
 import unittest
 
 REVIEW = Path(__file__).resolve().parents[1] / "skills/cinetic-studio/scripts/review.py"
+sys.path.insert(0, str(REVIEW.parent))
+from review import picture_sheets, player  # noqa: E402
+
 CUES = b"frame,action\n0,Opening scene\n"
 EDIT = b'[{"frame":0,"kind":"product","label":"Opening scene"}]'
 JOIN = b'[{"frame":0,"kind":"product","label":"Cut","join":[0,1,3]}]'
@@ -36,6 +39,38 @@ class ReviewInputs(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("overwrite", result.stderr)
         self.assertEqual(before, {p: p.read_bytes() for p in self.out.iterdir()})
+
+    def test_picture_sheets_keeps_input_still(self):
+        picture_sheets(self.root / "clip.mkv", self.out, 4, 4 / 3, [], 64, 1)
+        still = self.out / "overview.png"
+        before = still.read_bytes()
+        with self.assertRaisesRegex(ValueError, "overwrite input"):
+            picture_sheets(still, self.out, 1, 16 / 3, [], 64, 1)
+        self.assertEqual(still.read_bytes(), before)
+
+    def test_picture_sheets_checks_scan_before_writing_detail(self):
+        movie = self.root / "clip.mkv"
+        before = movie.read_bytes()
+        scan = self.out / "scan-00001-8-8.png"
+        try:
+            scan.hardlink_to(movie)
+        except OSError as error:
+            self.skipTest(str(error))
+        with self.assertRaisesRegex(ValueError, "overwrite input"):
+            picture_sheets(movie, self.out, 4, 4 / 3, [], 64, 1, native=(64, 48, [(1, 8, 8)]))
+        self.assertEqual(list(self.out.iterdir()), [scan])
+        self.assertEqual(movie.read_bytes(), before)
+
+    def test_player_keeps_linked_movie(self):
+        movie = self.root / "clip.mkv"
+        before = movie.read_bytes()
+        try:
+            (self.out / "index.html").hardlink_to(movie)
+        except OSError as error:
+            self.skipTest(str(error))
+        with self.assertRaisesRegex(ValueError, "overwrite input"):
+            player(movie, self.out, {"frames": 4, "fps": 10}, [0] * 4, [])
+        self.assertEqual(movie.read_bytes(), before)
 
     def test_relative_cues(self):
         (self.out / "delta.csv").write_bytes(CUES)
