@@ -502,6 +502,10 @@ def render(
                 "fast",
                 "-crf",
                 str(crf),
+                # Use whole ticks for common frame rates, including 240000/1001, so shots
+                # don't lose a fraction of a millisecond at every concat boundary.
+                "-movie_timescale",
+                "240000",
                 "-movflags",
                 "+faststart",
                 str(tmpfile),

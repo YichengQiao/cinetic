@@ -1,12 +1,15 @@
 """Joining approved silent picture ranges should never rescan for alternatives."""
 
 import json
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import numpy as np
 from studio import SKILL
 
 sys.path.insert(0, str(SKILL / "scripts"))
@@ -33,6 +36,27 @@ def info(frames=2, *, pts=0, flags="K__", audio=False, **fields):
     if audio:
         tracks.append({"codec_type": "audio"})
     return json.dumps({"streams": tracks, "packets": [{"pts": pts, "flags": flags}]})
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg is optional")
+class ShotDurationTests(unittest.TestCase):
+    def test_rendered_shot_duration(self):
+        # Motion exercises x264 reordering. Concat uses the container duration
+        # to place the next shot, even when every packet has the right PTS.
+        def slide(t, frame):
+            rgb = np.full((160, 90, 3), (12, 35, 71), np.uint8)
+            x = round(27 * (1 - np.cos(frame * np.pi / 10)))
+            rgb[50:102, x : x + 36] = (231, 110, 23)
+            return rgb
+
+        with tempfile.TemporaryDirectory() as tmp:
+            shot = Path(tmp) / "shot.mp4"
+            stage.render(slide, shot, 11 / 30, 90, 160, 30, threads=1)
+            probe = subprocess.check_output(
+                ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", shot]
+            )
+            duration = float(json.loads(probe)["format"]["duration"])
+            self.assertAlmostEqual(duration, 11 / 30, delta=1e-6)
 
 
 class ShotTests(unittest.TestCase):
