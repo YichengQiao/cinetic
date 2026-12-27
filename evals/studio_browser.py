@@ -73,7 +73,22 @@ def phrasing(page, assets, font):
     find("#file").set_input_files(font)
     page.get_by_role("button", name=font.name, exact=True).wait_for()
     line = find("#copyline")
+    line.fill("Keep | Q | beat.")
+    assert find("#warning").is_hidden()
+    # Exclude Q from the local face so this works without an installed CJK font.
+    # The browser can still bake the fallback into HTML.
+    read("""() => {
+        for (const face of Array.from(document.fonts)) {
+            document.fonts.delete(face)
+            face.unicodeRange = 'U+0000-0050, U+0052-10FFFF'
+            document.fonts.add(face)
+        }
+    }""")
+    line.fill("Keep | Q! | beat.")
+    assert "U+0051" in find("#warning").text_content()
+    assert find("#copy").is_enabled() and find("#html").is_enabled()
     line.fill("Keep | the | beat.")
+    assert find("#warning").is_hidden()
     find("#start1").press("ArrowRight")
     assert read("starts") == [4, 24, 41]
     line.fill("Keep |  | beat.")

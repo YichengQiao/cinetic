@@ -468,6 +468,20 @@ function measure(ctx){
   ctx.fontKerning='normal'
   if('letterSpacing' in ctx)ctx.letterSpacing=(size*tracking)+'px'
 }
+// Only the chosen face shrinks in the second measurement. A browser
+// fallback keeps its width and won't be available to the Python recipe.
+const probe=document.createElement('canvas').getContext('2d')
+function fontHint(text){
+  if(!activeFont?.small)return ''
+  const chars=[...new Set(text)].filter(ch=>!/[\s\p{M}\p{Cf}]/u.test(ch))
+  probe.font='64px '+typeface
+  const widths=chars.map(ch=>probe.measureText(ch).width)
+  probe.font='64px "Rehearsal check", system-ui, sans-serif'
+  const ch=chars.find((ch,i)=>widths[i]>0&&probe.measureText(ch).width===widths[i])
+  if(!ch)return ''
+  const code=ch.codePointAt(0).toString(16).toUpperCase().padStart(4,'0')
+  return 'The preview may use another font for “'+ch+'” (U+'+code+'). For Python, choose a font that covers the whole line.'
+}
 function typeset(){
   measure(c)
   let prefix=''
@@ -476,6 +490,7 @@ function typeset(){
   const left=-metrics.actualBoundingBoxLeft, right=metrics.actualBoundingBoxRight
   const x=(W-left-right)/2,y=(H+metrics.actualBoundingBoxAscent-metrics.actualBoundingBoxDescent)/2
   line={text,x,y,w:right-left,height:metrics.actualBoundingBoxAscent+metrics.actualBoundingBoxDescent+2}
+  line.hint=fontHint(text)
   let l=Infinity,r=-Infinity
   parts=groups.map(word=>{
     const a=prefix?c.measureText(prefix).width:0,m=c.measureText(word)
@@ -749,7 +764,8 @@ function adjust(){
   $('edgeWarning').textContent=risky?'An entrance reaches the frame edge. Try more lead, quicker centering or a smaller group.':''
   $('edgeWarning').hidden=!risky
   valid=!problem
-  error.textContent=problem;error.hidden=valid
+  error.textContent=problem||line.hint
+  error.hidden=!error.textContent
   $('save').disabled=!valid||comparing
   $('copy').disabled=$('html').disabled=!valid
   $('spread').disabled=!groups.length||comparing
@@ -838,10 +854,12 @@ function dropTakes(){
   $('save').textContent='Save A'
 }
 function chooseFace(font,name){
-  if(activeFont)document.fonts.delete(activeFont)
+  if(activeFont)document.fonts.delete(activeFont.face)
+  if(activeFont?.small)document.fonts.delete(activeFont.small)
   activeFont=font
   typeface='system-ui, sans-serif'
-  if(font){document.fonts.add(font);typeface='"Rehearsal", system-ui, sans-serif'}
+  if(font){document.fonts.add(font.face);typeface='"Rehearsal", system-ui, sans-serif'}
+  if(font?.small)document.fonts.add(font.small)
   $('pickFont').textContent=name
   $('pickFont').title=font?name:'Use a local regular or medium sans TTF or OTF'
   update(true)
@@ -854,9 +872,12 @@ $('file').onchange=async()=>{
   $('file').value=''
   try{
     if(!/\.(otf|ttf)$/i.test(item.name)||item.size>32*1024*1024)throw new Error('font')
-    const face=new FontFace('Rehearsal',await item.arrayBuffer())
-    await face.load()
-    if(ticket===serial&&!comparing)chooseFace(face,item.name)
+    const bytes=await item.arrayBuffer()
+    const face=await new FontFace('Rehearsal',bytes).load()
+    if(ticket!==serial||comparing)return
+    const small='sizeAdjust' in face
+      ?await new FontFace('Rehearsal check',bytes,{sizeAdjust:'50%'}).load().catch(()=>null):null
+    if(ticket===serial&&!comparing)chooseFace({face,small},item.name)
   }catch{
     if(ticket!==serial)return
     $('warning').textContent='Choose a readable TTF or OTF file of up to 32 MB. The previous font is still active.'
