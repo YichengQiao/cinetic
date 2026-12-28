@@ -89,7 +89,7 @@ def clip(path, first, stop, *, width=None, folder=None, max_mib=1024):
         or max_mib <= 0
     ):
         raise ValueError("Check the frame range and positive integer MiB budget.")
-    (w, h), pts, total = metadata(src)
+    (w, h), pts, total, origin = metadata(src, start=True)
     if stop > len(pts):
         raise ValueError(f"Last available frame is {len(pts) - 1}.")
     if width is None:
@@ -109,12 +109,13 @@ def clip(path, first, stop, *, width=None, folder=None, max_mib=1024):
         raise ValueError("Choose a temporary folder with room for this trim.")
     end = pts[stop] if stop < len(pts) else total
     with tempfile.TemporaryFile(dir=root) as raw:
-        # Keep presentation order even through B frames, edit lists and VFR.
-        # Trim in frames so decoding doesn't start on a nearby key frame.
-        filters = (
-            f"trim=start_frame={first}:end_frame={stop},"
-            f"scale={width}:{size[1]}:flags=area+accurate_rnd+full_chroma_int,format=rgb0"
-        )
+        # A new display matrix can restart the filter's frame counter. Keep
+        # source timestamps and put the cut between two adjacent pictures.
+        # The output frame limit still counts across filter restarts.
+        filters = f"scale={width}:{size[1]}:flags=area+accurate_rnd+full_chroma_int,format=rgb0"
+        if first:
+            cut = origin + (pts[first - 1] + pts[first]) / 2
+            filters = f"select='gte(t,{cut})'," + filters
         sp.run(
             [
                 "ffmpeg",
@@ -122,6 +123,7 @@ def clip(path, first, stop, *, width=None, folder=None, max_mib=1024):
                 "-v",
                 "error",
                 "-xerror",
+                "-copyts",
                 "-threads",
                 "2",
                 "-i",

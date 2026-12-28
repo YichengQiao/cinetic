@@ -94,7 +94,7 @@ class ClipTests(unittest.TestCase):
             src.touch()
             with (
                 patch.object(
-                    ft, "metadata", return_value=((1920, 1080), np.arange(12) / 60, 0.2)
+                    ft, "metadata", return_value=((1920, 1080), np.arange(12) / 60, 0.2, 0.)
                 ),
                 patch.object(ft.sp, "run") as decode,
             ):
@@ -118,7 +118,7 @@ class ClipTests(unittest.TestCase):
             src.touch()
             with (
                 patch.object(
-                    ft, "metadata", return_value=((16, 16), np.arange(4) / 60, 4 / 60)
+                    ft, "metadata", return_value=((16, 16), np.arange(4) / 60, 4 / 60, 0.)
                 ),
                 patch.object(ft.sp, "run"),
                 self.assertRaisesRegex(ValueError, "disagree"),
@@ -126,6 +126,27 @@ class ClipTests(unittest.TestCase):
             ):
                 pass
             self.assertEqual(list(Path(tmp).iterdir()), [src])
+
+    @unittest.skipUnless(
+        shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg is optional"
+    )
+    def test_frame_orientation_keeps_the_trim_on_the_same_pictures(self):
+        # A turn on the first H.264 picture can restart the filter's frame counter.
+        with tempfile.TemporaryDirectory() as tmp:
+            movie = Path(tmp) / "turn.mp4"
+            levels = np.arange(10, dtype=np.uint8) * 20 + 20
+            frames = np.broadcast_to(levels[:, None, None], (10, 48, 48))
+            sp.run([
+                "ffmpeg", "-nostdin", "-v", "error", "-n", "-f", "rawvideo",
+                "-pix_fmt", "gray", "-s", "48x48", "-r", "30", "-i", "pipe:0",
+                "-c:v", "libx264", "-threads:v", "1", "-pix_fmt", "yuv420p",
+                "-bsf:v", "h264_metadata=display_orientation=insert:rotate=90",
+                "-output_ts_offset", "2", str(movie),
+            ], input=frames.tobytes(), check=True)
+            with ft.clip(movie, 2, 7, folder=tmp) as shot:
+                for i in (6, 2, 4, 3, 5):
+                    self.assertEqual(shot.index((i - 2) / 30), i)
+                    self.assertAlmostEqual(int(gr.rgb(shot[i])[0, 0, 0]), int(levels[i]), delta=3)
 
     @unittest.skipUnless(
         shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg is optional"
