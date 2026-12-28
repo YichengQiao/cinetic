@@ -66,6 +66,8 @@ def studies(page, assets):
 
 
 def phrasing(page, assets, font):
+    from unittest.mock import Mock, patch
+
     page.goto((assets / "phrasing.html").as_uri())
     find = page.locator
     read = page.evaluate
@@ -96,7 +98,18 @@ def phrasing(page, assets, font):
         assert read("[current,settings().soft]") == [31, mode == "soft"]
         sample = find("#code").text_content()
         assert "move=50" in sample and ("phrase.read" in sample) == (mode == "soft")
-        compile(sample, "words.py", "exec")
+        # Exercise the copied setup without requiring Skia or a particular local font.
+        kt, lt = Mock(), Mock()
+        kt.title.return_value.ink = (0, 0, 100, 50)
+        with patch.dict("sys.modules", kinetic=kt, lettering=lt):
+            for axes, expected in (
+                ((), {}),
+                ((("wght", 100, 100, 900), ("wdth", 75, 100, 125)), {"wght": 400}),
+                ((("wght", 450, 500, 700),), {"wght": 450}),
+            ):
+                lt.font_report.return_value.axes = axes
+                exec(compile(sample, "words.py", "exec"), {"font": font})
+                assert kt.title.call_args.kwargs.get("axes", {}) == expected
         find("#switch").click()
     find("#switch").click()
     assert not find("#balance").is_visible()
