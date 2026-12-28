@@ -113,7 +113,14 @@ const loudMux = (video, audioSrc, out) => {
   // Pass 1: measure the mix. Pass 2: ONE static gain to -16 LUFS (the quiet opener stays quiet, the dynamics stay), then
   // an oversampled true-peak limiter with headroom for the AAC encode (which overshoots sharp transients).
   // A loud passage after the last picture must not lower the gain of the part we keep.
-  const vd = parseFloat(spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=duration', '-of', 'csv=p=0', video], { encoding: 'utf8' }).stdout);
+  const probe = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries',
+    'stream=duration,start_time:format=start_time', '-of', 'json', video], { encoding: 'utf8' });
+  const { streams, format } = JSON.parse(probe.stdout || '{}');
+  const picture = streams?.[0];
+  const vd = Number(picture?.duration);
+  // FFmpeg subtracts the container start. A discarded soundtrack can still precede the first picture.
+  const gap = Number(picture?.start_time) - Number(format?.start_time);
+  const shift = video !== audioSrc && Number.isFinite(gap) && gap > 0 ? ['-itsoffset', (-gap).toFixed(6)] : [];
   const duration = Number.isFinite(vd) && vd > 0 ? String(vd) : null;
   // Fit the same samples in both passes, including silence after a short track.
   const fit = duration ? `apad,atrim=duration=${duration},` : '';
@@ -125,7 +132,7 @@ const loudMux = (video, audioSrc, out) => {
   // With -t, -shortest can drop the last reordered video packets even when the audio is long enough.
   // Only rely on -shortest to stop the padded audio when the picture duration is unknown.
   const len = duration ? ['-t', duration] : ['-shortest'];
-  run('ffmpeg', ['-v', 'error', '-y', '-i', video, '-i', audioSrc, '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-af', af, '-c:a', 'aac', '-b:a', '256k', ...len, '-movflags', '+faststart', out]);
+  run('ffmpeg', ['-v', 'error', '-y', ...shift, '-i', video, '-i', audioSrc, '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-af', af, '-c:a', 'aac', '-b:a', '256k', ...len, '-movflags', '+faststart', out]);
 };
 
 /** Loudness and true peak of a file's sound: { I, TP } (LUFS, dBTP). */

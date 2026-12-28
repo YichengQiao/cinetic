@@ -48,17 +48,26 @@ class MuxClock(unittest.TestCase):
                 ], check=True)
                 self.assertAlmostEqual(float(probe(target)[0]["start_time"]), offset, places=3)
                 music[offset] = target
-            for offset in (0, 1):
-                video = root / f"picture-{offset}.mp4"
+            for offset, replace_track in ((0, False), (1, False), (1, True)):
+                video = root / f"picture-{offset}-{replace_track}.mp4"
                 subprocess.run([
                     "ffmpeg", "-nostdin", "-v", "error", "-n", "-f", "lavfi", "-i",
                     "testsrc2=size=100x100:rate=10:duration=2", "-c:v", "libx264",
                     "-threads:v", "1", "-output_ts_offset", str(offset), str(video),
                 ], check=True)
                 self.assertAlmostEqual(float(probe(video)[0]["start_time"]), offset, places=3)
+                if replace_track:
+                    with_old_audio = root / "earlier-audio.mp4"
+                    subprocess.run([
+                        "ffmpeg", "-nostdin", "-v", "error", "-n", "-copyts", "-i", str(video),
+                        "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono:d=2", "-map", "0:v", "-map", "1:a",
+                        "-c:v", "copy", "-c:a", "aac", str(with_old_audio),
+                    ], check=True)
+                    video = with_old_audio
+                    self.assertEqual([float(t["start_time"]) for t in probe(video)], [1.0, 0.0])
                 for audio_offset, recording in music.items():
-                    with self.subTest(video_start=offset, audio_start=audio_offset):
-                        output = root / f"mux-{offset}-{audio_offset}.mp4"
+                    with self.subTest(video_start=offset, audio_start=audio_offset, replace_track=replace_track):
+                        output = root / f"mux-{offset}-{audio_offset}-{replace_track}.mp4"
                         subprocess.run([
                             "node", str(FRAMES), "mux", str(video), "--audio", str(recording),
                             "--out", str(output),
@@ -66,6 +75,7 @@ class MuxClock(unittest.TestCase):
                         streams = probe(output)
                         picture = next(s for s in streams if s["codec_type"] == "video")
                         sound = next(s for s in streams if s["codec_type"] == "audio")
+                        self.assertEqual(int(picture["nb_frames"]), 20)
                         self.assertAlmostEqual(float(picture["duration"]), 2, places=3)
                         pcm = array.array("f", subprocess.check_output([
                             "ffmpeg", "-nostdin", "-v", "error", "-i", str(output),
