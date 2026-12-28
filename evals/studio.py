@@ -311,6 +311,7 @@ def check_study_aspect(study, root):
         ("wide", "2", None, (200, 100)),
         ("narrow", "1/2", None, (50, 100)),
         ("turned", "2", 90, (100, 200)),
+        ("frame-turn", "2", "frame", (100, 200)),
     ):
         movie = root / f"aspect-{name}.mp4"
         original = root / f"aspect-{name}-original.mp4" if rotation else movie
@@ -320,7 +321,13 @@ def check_study_aspect(study, root):
             "-vf", f"drawbox=x=30:y=30:w=40:h=40:color=white:t=fill,setsar={sar}",
             "-c:v", "libx264", "-threads:v", "1", "-pix_fmt", "yuv420p", str(original),
         ], check=True)
-        if rotation:
+        if rotation == "frame":
+            # A square raster keeps its dimensions, but transposing it inverts the pixel aspect.
+            subprocess.run([
+                "ffmpeg", "-nostdin", "-v", "error", "-n", "-i", str(original), "-c", "copy",
+                "-bsf:v", "h264_metadata=display_orientation=insert:rotate=90", str(movie),
+            ], check=True)
+        elif rotation:
             subprocess.run([
                 "ffmpeg", "-nostdin", "-v", "error", "-n",
                 *(["-display_rotation", str(rotation)] if display_rotation else []),
@@ -708,6 +715,16 @@ def exercise(root, font):
         assert np.array_equal(gr.rgb(frame), gr.rgb(surface.makeImageSnapshot()))
         gr.cover(c, np.ones((1, 1)), 0xFF5511CC, (0, 0, 160, 90))
         assert gr.rgb(surface.makeImageSnapshot())[45, 80].tolist() == [85, 17, 204]
+    # A frame-level turn may be absent from the stream's display matrix.
+    turned = root / "turned.mp4"
+    subprocess.run([
+        "ffmpeg", "-nostdin", "-v", "error", "-n", "-i", str(selected), "-c", "copy",
+        "-bsf:v", "h264_metadata=display_orientation=insert:rotate=90", str(turned),
+    ], check=True)
+    with ft.clip(turned, 0, 6, folder=root) as take:
+        assert take.size == (90, 160)
+        assert take.index(3 / 60) == 3
+        assert gr.rgb(take[3])[144, 45, 0] < 110
     clocks = json.loads(
         subprocess.check_output(
             [

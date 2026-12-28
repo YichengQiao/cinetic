@@ -10,12 +10,33 @@ import contextlib
 import itertools
 import json
 import math
+import re
 import subprocess as sp
 import tempfile
 from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
+
+
+def _transposed(path, stream, aspect):
+    # H.264 and HEVC can carry display orientation on a frame alone. Ask the
+    # same decoder as read() whether it actually swapped the axes, including
+    # for stream matrices with a rotation other than a quarter turn.
+    if stream.get("codec_name") not in ("h264", "hevc") and not stream.get("side_data_list"):
+        return False
+    header = sp.check_output([
+        "ffmpeg", "-nostdin", "-v", "error", "-threads", "2", "-i", str(path),
+        "-map", "0:v:0", "-frames:v", "1", "-c:v", "wrapped_avframe", "-f", "framecrc", "-",
+    ])
+    size = re.search(rb"#dimensions 0: (\d+)x(\d+)", header)
+    if not size:
+        raise ValueError("Cannot read decoded picture dimensions.")
+    if stream["width"] != stream["height"]:
+        return (int(size[1]), int(size[2])) == (stream["height"], stream["width"])
+    # On a square raster only the reciprocal pixel aspect reveals the turn.
+    sar = re.search(rb"#sar 0: (\d+)/(\d+)", header)
+    return bool(sar and aspect > 0 and aspect != 1 and int(sar[1]) * aspect == int(sar[2]))
 
 
 def metadata(path, *, start=False):
@@ -27,7 +48,7 @@ def metadata(path, *, start=False):
             "-select_streams",
             "v:0",
             "-show_entries",
-            "packet=pts,duration,flags:stream=width,height,time_base,sample_aspect_ratio:stream_side_data=rotation",
+            "packet=pts,duration,flags:stream=codec_name,width,height,time_base,sample_aspect_ratio:stream_side_data=rotation",
             "-of",
             "json",
             str(path),
@@ -44,7 +65,7 @@ def metadata(path, *, start=False):
         aspect = Fraction(1)
     if aspect > 0:
         w = max(1, round(w * aspect))
-    if any(int(r.get("rotation", 0)) % 180 for r in st.get("side_data_list", [])):
+    if w != h and _transposed(path, st, aspect):
         w, h = h, w
     # A stream-copy trim can retain an earlier keyframe and its dependencies.
     # FFmpeg decodes that preroll but never presents packets flagged discard.
