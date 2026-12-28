@@ -913,6 +913,21 @@ def exercise(root, font):
             assert sheet["seconds"] == sorted(sheet["seconds"])
     assert looks[0]["sheets"][0]["frames"][:4] == [1, 3, 6, 8]
 
+    # Give each slot exactly two pictures. The midpoint starts the second one.
+    # Exercise both grids, including a frame rate with fractional seconds per tick.
+    for count, rate, sheet, expected in (
+        (96, "60", 0, range(1, 32, 2)),
+        (75, "24000/1001", 1, range(26, 75, 2)),
+    ):
+        clip = root / f"slots-{count}.mp4"
+        subprocess.run([
+            "ffmpeg", "-nostdin", "-v", "error", "-n", "-f", "lavfi", "-i",
+            f"color=black:s=90x160:r={rate}", "-frames:v", str(count),
+            "-c:v", "libx264", "-threads:v", "1", str(clip),
+        ], check=True)
+        look = study.first_look([clip], root / f"grid-{count}")[0]
+        assert look["sheets"][sheet]["frames"] == list(expected)
+
     windows = root / "two times"
     cli("study.py", movie, slower, "--pair", "54", "36", "--before", ".1",
         "--after", ".2", "--views", "full", "br", "--sound", "--out", windows)

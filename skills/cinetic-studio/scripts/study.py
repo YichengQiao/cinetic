@@ -529,7 +529,9 @@ def first_look(sources, dest):
                 # Sample the frame on screen at the midpoint of each equal time slot.
                 # In a short or variable-rate edit a picture can span multiple slots.
                 t = a + (np.arange(side * side) + .5) * ((b - a) / (side * side))
-                picks = np.searchsorted(times, np.round(t, 6), side="right") - 1
+                # Packet times retain sub-microsecond precision. Allow only the
+                # floating-point roundoff from splitting and subdividing the clip.
+                picks = np.searchsorted(times, t + 4 * np.spacing(t), side="right") - 1
                 ids = np.clip(picks, 0, len(times) - 1).tolist()
                 groups.append(dict(file=f"{number:02}-{part}.png", cols=side, frames=ids,
                                    seconds=[round(float(times[i]), 6) for i in ids]))
