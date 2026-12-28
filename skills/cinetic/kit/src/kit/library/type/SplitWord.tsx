@@ -13,6 +13,8 @@ import { ease, mix, at as prog } from '../../motion';
 import { useTextLayout } from '../../type';
 import { useUid } from '../_shared';
 
+const letters = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
 /**
  * SplitWord: `text` split after letter `split`, set around a picture slot at the centre. From `at` the left half
  * is there, the right half `stagger` frames later (`slide`: each slides out from behind the picture); the picture shows `pictures[0]`, smears
@@ -42,8 +44,10 @@ export const SplitWord: React.FC<{
   const { width, height } = useVideoConfig();
   const id = useUid('splitword');
   const style = { fontFamily: font, fontWeight: weight, fontSize: size, letterSpacing: '-0.03em', lineHeight: 1.1 } as const;
-  const A = text.slice(0, split);
-  const B = text.slice(split);
+  // Count visible letters so neither half starts with a detached accent or half a surrogate pair.
+  const chars = Array.from(letters.segment(text), ({ segment }) => segment);
+  const A = chars.slice(0, split).join('');
+  const B = chars.slice(split).join('');
   const LA = useTextLayout(A, style);
   const LB = useTextLayout(B, style);
   if (!LA.ready || !LB.ready || frame < at || (leaveAt !== undefined && frame >= leaveAt)) return null;
