@@ -10,8 +10,8 @@ from playwright.sync_api import sync_playwright
 
 REVIEW = Path(__file__).resolve().parents[1] / "skills/cinetic-studio/scripts/review.py"
 MIXED = "用 AI Agent 把一句话变成影片"
-COPY = [MIXED, MIXED, "你的剪辑代理可以把一句话变成影片", "か\u3099"]
-STARTS = [2, 33, 64, 95]
+COPY = [MIXED, MIXED, "你的剪辑代理可以把一句话变成影片", "か\u3099", "辻\U000e0100", "辻\U000e0100町"]
+STARTS = [2, 33, 64, 95, 126, 157]
 
 
 def plan(folder, name, durations):
@@ -28,7 +28,7 @@ def check(page, movie, short):
         row = rows.nth(i)
         assert row.locator("span" if movie else "b").first.text_content() == text
         note = row.locator(".pace")
-        if i in (short, 2):
+        if i in (short, 2, 5):
             assert note.is_visible(), (movie, short, i)
             assert note.text_content() == ("Review reading pace" if i == short else "Pace not assessed · Check timing")
             assert note.get_attribute("title") == row.get_attribute("aria-description")
@@ -41,8 +41,8 @@ def check(page, movie, short):
 
 
 def exercise(root, channel):
-    plan(root, "a.json", [30, 180, 30, 30])
-    plan(root, "b.json", [180, 30, 150, 30])
+    plan(root, "a.json", [30, 180, 30, 30, 30, 30])
+    plan(root, "b.json", [180, 30, 150, 30, 30, 30])
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=180x320:r=60:d=4",
                     "-c:v", "libx264", "-colorspace", "bt709", "-color_primaries", "bt709",
                     "-color_trc", "bt709", "film.mp4"], cwd=root, check=True)

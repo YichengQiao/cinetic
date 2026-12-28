@@ -42,6 +42,17 @@ class ScriptReadingPaceTests(unittest.TestCase):
         self.assertEqual(report["script"]["lines"][0]["pace_note"], PACE)
         self.assertNotIn("pace_note", self.check("One two", 180)["script"]["lines"][0])
 
+    def test_attached_marks_do_not_count_as_another_character(self):
+        for single in ("辻\U000e0100", "⚙\ufe0f", "1\ufe0f\u20e3", "क\u093c", "ก\u0e34"):
+            for suffix in ("", "版"):
+                line = single + suffix
+                with self.subTest(line=line):
+                    report = self.check(line)
+                    row = report["script"]["lines"][0]
+                    self.assertEqual(row["line"], line)
+                    self.assertEqual(row.get("pace_note"), UNASSESSED if suffix else None)
+                    self.assertEqual([0, UNASSESSED] in report["questions"], bool(suffix))
+
     def test_single_character_caption_is_not_flagged(self):
         for line in ("你", "が", "か\u3099", "한", "\u1112\u1161\u11ab", "é", "e\u0301"):
             with self.subTest(line=line):
